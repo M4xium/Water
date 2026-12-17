@@ -1,0 +1,2768 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#e9edec">
+<title>Water</title>
+<style>
+  :root { color-scheme:light; font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+    color:#192e36; --ink:#192e36; --glass:rgba(255,255,255,.83); }
+  * { box-sizing:border-box }
+  body { margin:0; background:#e9edec; overflow:hidden; user-select:none; }
+  canvas { position:fixed; inset:0; width:100%; height:100%; display:block;
+    cursor:grab; touch-action:none; outline:0; }
+  canvas.orbit { cursor:grabbing }
+  canvas.stir { cursor:crosshair }
+  .dock { position:fixed; left:50%; transform:translateX(-50%); bottom:max(42px, env(safe-area-inset-bottom));
+    display:flex; align-items:center; justify-content:center; z-index:1; }
+  .glass { background:var(--glass); border:1px solid #ffffffc9;
+    box-shadow: 0 6px 24px #13334110, 0 1px 4px #1233440a, inset 0 0 0 .5px #fff;
+    backdrop-filter:blur(24px) saturate(145%); }
+  nav { display:flex; align-items:center; border-radius:40px; gap:2px; padding:6px 9px 6px 6px; }
+  button { display:flex; align-items:center; justify-content:center; width:42px; height:42px;
+    border-radius:50%; cursor:pointer; background:transparent; padding:0; border:none;
+    color:inherit; transition:background-color .16s, transform .16s; }
+  button:focus-visible, input:focus-visible { outline:2px solid #057f99; outline-offset:2px; }
+  @media (hover:hover) { button:hover { background-color:#153e4810 } }
+  button:active { transform:scale(.93) }
+  button[aria-expanded="true"] { background-color:#153e4815 }
+  svg { display:block; width:20px; height:20px; stroke:currentColor; stroke-width:1.7;
+    stroke-linecap:round; stroke-linejoin:round; fill:none; }
+  #play { background:var(--ink); color:white; margin-right:3px; }
+  #play:hover { background:#254553 }
+  #play svg { width:17px; height:17px; fill:currentColor; stroke:none }
+  #surge { width:auto; gap:8px; font:600 14px/1 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+    padding:0 13px; border-radius:30px; letter-spacing:-.02em; }
+  #surge svg { width:22px; height:22px }
+  .sep { margin:0 5px; width:1px; height:20px; background-color:#19353d26 }
+  #hint { position:absolute; top:calc(100% + 10px); font-size:12px; color:#314851;
+    text-shadow:0 0 5px #ffffffa0; text-align:center; white-space:nowrap; pointer-events:none; }
+  #hint i { display:inline-block; width:3px; height:3px; background:currentColor;
+    border-radius:50%; vertical-align:middle; opacity:.6; margin:0 10px; }
+  #settings { position:absolute; bottom:calc(100% + 10px); border-radius:23px; width:100%;
+    max-height:calc(100dvh - 135px); overflow:auto; padding:18px 22px; }
+  .row { display:grid; align-items:center; grid-template-columns:1fr auto; gap:5px; font-size:13px; font-weight:550; }
+  .row + .row { margin-top:13px }
+  output { color:#4e6870; font-weight:400; font-variant-numeric:tabular-nums; }
+  input[type=range] { --p:50%; appearance:none; grid-column:1/3; width:100%; height:18px; margin:0;
+    background:linear-gradient(to right,#17798b var(--p),#dae3e4 var(--p)) no-repeat center/100% 4px; cursor:pointer; }
+  input[type=range]::-webkit-slider-thumb { appearance:none; width:14px; height:14px; background:#17798b;
+    box-shadow:0 1px 3px #0a374331; border-radius:50%; }
+  input[type=range]::-moz-range-thumb { width:14px; height:14px; border:0; background:#17798b; border-radius:50%; }
+  #error { position:fixed; inset:20% 6%; text-align:center; font-size:15px; }
+  [hidden], .touch { display:none !important }
+  @media (hover:none), (pointer:coarse) {
+    .touch { display:inline !important } .mouse { display:none }
+  }
+  @media (max-width:505px) { #hint .zoom-hint { display:none } }
+  @media (max-width:375px) {
+    nav { gap:0; padding:5px } button { width:38px; height:39px }
+    #surge { padding:0 8px } #hint { font-size:11px }
+    .sep { margin:0 3px }
+  }
+  @media (max-height:500px) {
+    .dock { bottom:12px } #hint { display:none } button { width:36px; height:36px }
+    #settings { padding:13px 18px; max-height:calc(100dvh - 85px) }
+  }
+</style>
+</head>
+<body>
+<canvas id="pool" aria-label="3D water. Left-drag to rotate the box, right-drag to orbit, scroll to zoom, click the surface to splash or Shift-drag to stir. Arrow keys orbit, plus and minus zoom, Space pauses, W makes a wave, M mutes sound and R resets." tabindex="0"></canvas>
+<div class="dock">
+  <nav class="glass" aria-label="Water controls">
+    <button id="play" aria-label="Pause" title="Pause (Space)">
+      <svg viewBox="0 0 24 24"><path id="playIcon" d="M5 4h5v16H5zM14 4h5v16h-5z"/></svg>
+    </button>
+    <button id="surge" title="Send a wave across the water (W)" aria-label="Make a wave">
+      <svg viewBox="0 0 24 24"><path d="M2 7q2.5 2.7 5 0t5 0 5 0 5 0M2 12q2.5 2.7 5 0t5 0 5 0 5 0M2 17q2.5 2.7 5 0t5 0 5 0 5 0"/></svg>
+      Wave
+    </button>
+    <span class="sep"></span>
+    <button id="reset" aria-label="Reset water and camera" title="Reset water and camera (R)">
+      <svg viewBox="0 0 24 24"><path d="M3.5 10a8.6 8.6 0 1 1 2.4 8.1M3.5 4.5V10H9"/></svg>
+    </button>
+    <button id="audio" aria-label="Mute water" aria-pressed="false" title="Mute water (M)">
+      <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="speaker" d="M15.5 9a4.5 4.5 0 0 1 0 6M18.5 6a8.6 8.6 0 0 1 0 12"/></svg>
+    </button>
+    <button id="tune" aria-label="Water settings" aria-controls="settings" aria-expanded="false" title="Water settings">
+      <svg viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
+    </button>
+    <button id="full" aria-label="Full screen" title="Full screen (F)">
+      <svg viewBox="0 0 24 24"><path id="fullIcon" d="M8 4H4v4m12-4h4v4M4 16v4h4m8 0h4v-4"/></svg>
+    </button>
+  </nav>
+  <div id="settings" class="glass" hidden>
+    <label class="row" for="depth">Fill level<output for="depth"></output>
+      <input type="range" id="depth" min="15" max="80" value="38">
+    </label>
+    <label class="row" for="wind">Surface ripples<output for="wind"></output>
+      <input type="range" id="wind" min="0" max="100" value="48">
+    </label>
+    <label class="row" for="push" title="Initial surface speed added by Wave (W)">Wave push<output for="push"></output>
+      <input type="range" id="push" min="0.4" max="2.4" step="0.05" value="1.65">
+    </label>
+    <label class="row" for="damping" title="Higher damping makes the water settle faster">Slosh damping<output for="damping"></output>
+      <input type="range" id="damping" min="0.25" max="2.5" step="0.05" value="1">
+    </label>
+  </div>
+  <div id="hint">
+    <span class="mouse">Click to splash<i></i>Left drag tilts box<i></i>Right drag orbits<span class="zoom-hint"><i></i>Scroll to zoom</span></span>
+    <span class="touch">Tap to splash<i></i>Drag to tilt<i></i>Two fingers to orbit or zoom</span>
+  </div>
+</div>
+<div id="error" hidden></div>
+<script>
+'use strict';
+(() => {
+const byId = id => document.getElementById(id);
+const canvas = byId('pool');
+const PI = Math.PI;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const gl = canvas.getContext('webgl2', {alpha:false, antialias:true, powerPreference:'high-performance'});
+function fail(message) {
+  byId('error').hidden = false;
+  byId('error').textContent = message;
+  document.querySelector('.dock').hidden = true;
+}
+if (!gl) {
+  fail('This simulation needs WebGL 2. Enable graphics acceleration in your browser and reload the page.');
+  return;
+}
+
+// The box spans [-1,1] on each axis. Use the same length and time scales
+// for the liquid grid, surface modes and sub-grid drops and bubbles.
+const METRES = 3.2/2, MM = .001/METRES, GRAVITY = 9.81;
+const N = 256, WIDTH = N+1, MODES = 104, COUNT = MODES*MODES;
+const float = length => new Float32Array(length);
+const depthSetting = () => Number(byId('depth').value)/50;
+const windSetting = () => Number(byId('wind').value)/48;
+const dampingSetting = () => Number(byId('damping').value);
+
+// Separable cosine synthesis. A cosine mode has zero normal velocity at both
+// ends of its interval. Even extension lets an ordinary radix-2 FFT evaluate
+// two real series at the same time, in its real and imaginary components.
+class CosineTransform {
+  constructor() {
+    const size = 2*N;
+    this.re = float(size);
+    this.im = float(size);
+    this.wr = float(size);
+    this.wi = float(size);
+    this.order = new Uint16Array(size);
+    this.mid = float(WIDTH*MODES);
+    for (let i=1; i<size; ++i) {
+      this.order[i] = (this.order[i>>1]>>1) | ((i&1)*N);
+    }
+    for (let half=1; half<size; half*=2) {
+      for (let j=0; j<half; ++j) {
+        this.wr[half+j] = Math.cos(PI*j/half);
+        this.wi[half+j] = Math.sin(PI*j/half);
+      }
+    }
+  }
+  pass(src, rows, dst) {
+    const {re, im, wr, wi, order} = this, size = N*2;
+    for (let row=0; row<rows; row+=2) {
+      let a = row*MODES, b = row+1<rows ? a+MODES : a;
+      re.fill(0); im.fill(0);
+      re[0] = src[a]; im[0] = src[b];
+      for (let k=1; k<MODES; ++k) {
+        const p=order[k], q=order[size-k];
+        re[p] = re[q] = .5*src[a+k];
+        im[p] = im[q] = .5*src[b+k];
+      }
+      for (let half=1; half<size; half*=2) {
+        for (let base=0; base<size; base+=2*half) {
+          for (let j=base, t=half; j<base+half; ++j, ++t) {
+            const h=j+half;
+            const x=re[h]*wr[t]-im[h]*wi[t], y=im[h]*wr[t]+re[h]*wi[t];
+            re[h]=re[j]-x; im[h]=im[j]-y;
+            re[j]+=x; im[j]+=y;
+          }
+        }
+      }
+      for (let k=0, d=row; k<=N; ++k,d+=rows) {
+        dst[d]=re[k];
+        if (row+1<rows) dst[d+1]=im[k];
+      }
+    }
+  }
+  apply(spectrum, height) {
+    this.pass(spectrum, MODES, this.mid);
+    this.pass(this.mid, WIDTH, height);
+  }
+}
+
+class Water {
+  constructor() {
+    this.transform = new CosineTransform();
+    this.height = float(WIDTH*WIDTH);
+    this.surface = float(WIDTH*WIDTH*4);
+    this.coeff = float(COUNT);
+    this.k = float(COUNT);
+    this.rate = float(COUNT);
+    this.loss = float(COUNT);
+    this.a = float(COUNT);
+    this.b = float(COUNT);
+    this.swells = float(COUNT);
+    this.quadrature = float(COUNT);
+    this.ix = float(MODES); this.iz = float(MODES);
+    this.reset();
+  }
+  reset() {
+    this.time = 0;
+    this.depth = depthSetting();
+    this.wind = windSetting();
+    this.a.fill(0); this.b.fill(0);
+    let seed=932891;
+    const random = () => {
+      seed = (Math.imul(seed,1664525)+1013904223)>>>0;
+      return seed / 4294967296;
+    };
+    // Keep the long sloshing modes in the liquid grid. The ambient spectrum
+    // supplies the shorter ripples of a sheltered pool.
+    // Normalize their combined RMS slope, including the one-dimensional modes.
+    let variance=0;
+    for (let j=0, p=0; j<MODES; ++j) for (let i=0; i<MODES; ++i,++p) {
+      const n = Math.hypot(i,j), k = n*PI/2;
+      this.k[p] = k/METRES;
+      this.loss[p] = .19 + .015*n + .00039*n*n;
+      if (p===0) continue;
+      const bias = .56+.67*i*i/(n*n);
+      const scale = bias*Math.exp(-Math.pow(n/91,4)) /
+        Math.pow(38+n*n,1.26) * (i*j ? 1 : Math.SQRT1_2);
+      const amp = scale*Math.sqrt(-2*Math.log(1-random()));
+      const phase = random()*2*PI;
+      this.swells[p] = amp*Math.cos(phase);
+      this.quadrature[p] = amp*Math.sin(phase);
+      variance += amp*amp*k*k*(i*j ? .125 : .25);
+    }
+    const gain=.078/Math.sqrt(variance);
+    for (let p=1; p<COUNT; ++p) {
+      this.swells[p]*=gain;
+      this.quadrature[p]*=gain;
+    }
+    this.dispersion();
+    this.update(0);
+  }
+  dispersion() {
+    // Finite-depth gravity-capillary dispersion, rho = 1000 kg/m³.
+    for (let p=0; p<COUNT; ++p) {
+      const k=this.k[p];
+      this.rate[p]=Math.sqrt((GRAVITY+.0000728*k*k)*k*Math.tanh(k*this.depth*METRES));
+    }
+  }
+  disturb(x,z,radius,amplitude) {
+    // Project a local Gaussian impulse into the same wall modes. Omitting
+    // a[0,0] preserves the volume, even when striking a corner.
+    const limit=Math.min(MODES,Math.ceil(2.7/radius));
+    for (let i=0; i<limit; ++i) {
+      const k=i*PI*.5;
+      const env=(i===0 ? .5 : 1)*Math.exp(-.5*k*k*radius*radius);
+      this.ix[i]=env*Math.cos(k*(x+1));
+      this.iz[i]=env*Math.cos(k*(z+1));
+    }
+    const edge=(1+Math.exp(-2*((1-Math.abs(x))/radius)**2)) *
+               (1+Math.exp(-2*((1-Math.abs(z))/radius)**2));
+    const force=amplitude*2*PI*radius*radius/edge;
+    for (let j=0; j<limit; ++j) {
+      for (let i=j===0 ? 1 : 0, p=j*MODES+i; i<limit; ++i,++p) {
+        const kick=force*this.ix[i]*this.iz[j];
+        this.a[p]-=kick*.66;
+        this.b[p]-=kick;
+      }
+    }
+  }
+  update(dt) {
+    const targetDepth=depthSetting();
+    if (this.depth!==targetDepth) {
+      this.depth=targetDepth;
+      this.dispersion();
+    }
+    this.time+=dt;
+    this.wind+=(windSetting()-this.wind)*(1-Math.exp(-dt*2.4));
+    // Damping affects the transient ripples. The steady background spectrum
+    // keeps its own amplitude and the dispersion relation stays unchanged.
+    const decayTime=dt*dampingSetting();
+    // Exact oscillator rotation, so the short waves remain stable for any dt.
+    const {a,b,rate,loss,swells,quadrature,coeff}=this;
+    for (let p=1; p<COUNT; ++p) {
+      const angle=dt*rate[p], c=Math.cos(angle), s=Math.sin(angle);
+      const u=swells[p]*c+quadrature[p]*s;
+      quadrature[p]=quadrature[p]*c-swells[p]*s;
+      swells[p]=u;
+      const fade=Math.exp(-decayTime*loss[p]), d=a[p]*c+b[p]*s;
+      b[p]=(b[p]*c-a[p]*s)*fade;
+      a[p]=d*fade;
+      coeff[p]=this.wind*u+a[p];
+    }
+    this.transform.apply(coeff, this.height);
+    this.pack();
+  }
+  pack() {
+    const h=this.height, data=this.surface, depth=this.depth;
+    // A bounded second-order crest correction and a final volume correction.
+    // Endpoint samples have half weight in the trapezoidal quadrature.
+    let sum=0, minimum=0;
+    for (let z=0, p=0; z<=N; ++z) {
+      let row=0;
+      for (let x=0; x<=N; ++x,++p) {
+        let v=h[p];
+        const av=Math.abs(v);
+        v+=1.65*av/(1+8*av)*av;
+        const bound=v<0 ? depth*.89 : .56;
+        const t=v/bound;
+        v=v/Math.sqrt(Math.sqrt(1+t*t*t*t));
+        h[p]=v;
+        minimum=Math.min(v,minimum);
+        row+=v*(x===0 || x===N ? .5 : 1);
+      }
+      sum+=row*(z===0 || z===N ? .5 : 1);
+    }
+    const mean=sum/(N*N);
+    // Keep a thin wet layer even after repeated impulses in very shallow water.
+    // A common factor preserves volume and keeps normals on the same surface.
+    const scale=Math.min(1,depth*.94/Math.max(1e-9,mean-minimum));
+    for (let z=0, p=0; z<=N; ++z) {
+      const down=z===0 ? WIDTH : -WIDTH, up=z===N ? -WIDTH : WIDTH;
+      for (let x=0; x<=N; ++x,++p) {
+        const l=h[p+(x===0 ? 1 : -1)], r=h[p+(x===N ? -1 : 1)];
+        const u=h[p+up], d=h[p+down];
+        data[p*4]=(h[p]-mean)*scale;
+        data[p*4+1]=(r-l)*N*.25*scale;
+        data[p*4+2]=(u-d)*N*.25*scale;
+        data[p*4+3]=(4*h[p]-l-r-u-d)*N*scale;
+      }
+    }
+  }
+  sample(x,z) {
+    const a=clamp((x+1)*N/2,0,N-.00001), b=clamp((z+1)*N/2,0,N-.00001);
+    const i=Math.floor(a), j=Math.floor(b), fx=a-i, fz=b-j;
+    const p=(j*WIDTH+i)*4, q=p+4*WIDTH, s=this.surface;
+    return this.depth+(1-fz)*(s[p]*(1-fx)+s[p+4]*fx)+fz*(s[q]*(1-fx)+s[q+4]*fx);
+  }
+}
+// The rigid tank is centred on the origin. Its quaternion maps local to world.
+// Gravity is always vertical in world coordinates, independent of the camera.
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const mul=(a,n)=>[a[0]*n,a[1]*n,a[2]*n];
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+const unit=v=>mul(v,1/(Math.hypot(...v)||1));
+const identity=()=>[0,0,0,1];
+function rotation(axis,angle) {
+  const r=Math.sin(angle/2);
+  return [r*axis[0],r*axis[1],r*axis[2],Math.cos(angle/2)];
+}
+function product(a,b) {
+  const v=add(cross(a,b),add(mul(a,b[3]),mul(b,a[3])));
+  const w=a[3]*b[3]-dot(a,b);
+  const n=1/Math.hypot(...v,w);
+  return [v[0]*n,v[1]*n,v[2]*n,w*n];
+}
+const inverse=q=>[-q[0],-q[1],-q[2],q[3]];
+function turn(q,v) {
+  const t=mul(cross(q,v),2);
+  return add(add(v,mul(t,q[3])),cross(q,t));
+}
+const axes=[[1,0,0],[0,1,0],[0,0,1]];
+const matrix=q=>axes.flatMap(v=>turn(q,v));
+
+// MAC grid with one ghost cell on each side. phi is the signed distance
+// to the free surface in cells. A negative value denotes liquid.
+const G=28, S=G+2, Z=S*S, V=Z*S, DX=2/G, STEP=1/90;
+const strides=[1,S,Z], neighbours=[-1,1,-S,S,-Z,Z];
+function trilerp(f,q,x,y,z) {
+  return (1-z)*((1-y)*((1-x)*f[q]+x*f[q+1])+y*((1-x)*f[q+S]+x*f[q+S+1]))+
+       z*((1-y)*((1-x)*f[q+Z]+x*f[q+Z+1])+y*((1-x)*f[q+Z+S]+x*f[q+Z+S+1]));
+}
+
+class Liquid {
+  constructor() {
+    this.loc=[float(V),float(V),float(V)];
+    this.cells=new Int32Array(G*G*G);
+    this.edges=[];
+    this.phi=float(V); this.nextPhi=float(V);
+    this.vel=[float(V),float(V),float(V)];
+    this.next=[float(V),float(V),float(V)];
+    this.pressure=float(V); this.invDiag=float(V); this.rhs=float(V);
+    this.wet=new Int32Array(V);
+    this.volumeTexture=float(V*4);
+    let n=0;
+    for(let z=1;z<=G;++z) for(let y=1;y<=G;++y) for(let x=1;x<=G;++x) {
+      const i=x+y*S+z*Z;
+      this.cells[n++]=i;
+      this.loc[0][i]=(x-.5)*DX-1;
+      this.loc[1][i]=(y-.5)*DX-1;
+      this.loc[2][i]=(z-.5)*DX-1;
+      if(x===1) this.edges.push([i,-1,0]);
+      if(y===1) this.edges.push([i,-S,1]);
+      if(z===1) this.edges.push([i,-Z,2]);
+      if(x===G) this.edges.push([i,1,0]);
+      if(y===G) this.edges.push([i,S,1]);
+      if(z===G) this.edges.push([i,Z,2]);
+    }
+    this.solid=new Uint8Array(V);
+    for(const [i,d] of this.edges) this.solid[i+d]=1;
+    this.reset();
+  }
+  reset() {
+    this.q=identity();
+    this.goal=identity();
+    this.omega=[0,0,0];
+    this.fill=depthSetting();
+    this.phi.fill(0); this.pressure.fill(0);
+    for(const a of [...this.vel,...this.next]) a.fill(0);
+    for(const i of this.cells) {
+      const x=this.loc[0][i], y=this.loc[1][i], z=this.loc[2][i];
+      this.phi[i]=(y+1-this.fill+.014*x+.009*z)/DX;
+    }
+    this.seal();
+  }
+  seal() {
+    const f=this.phi;
+    for(const [i,d] of this.edges) f[i+d]=f[i];
+  }
+  distance(x,y,z) {
+    const a=clamp((x+1)/DX+.5,1,G-.00001),b=clamp((y+1)/DX+.5,1,G-.00001),c=clamp((z+1)/DX+.5,1,G-.00001);
+    return trilerp(this.phi,(a|0)+(b|0)*S+(c|0)*Z,a%1,b%1,c%1)*DX;
+  }
+  tilt(axis,radians) {
+    this.goal=product(rotation(axis,radians),this.goal);
+  }
+  spin(dt) {
+    const delta=product(inverse(this.q),this.goal);
+    const dir=delta[3]<0 ? -1 : 1;
+    const angle=2*Math.atan2(Math.hypot(delta[0],delta[1],delta[2]),Math.abs(delta[3]));
+    // Limit both rim speed and angular acceleration. A large mouse delta
+    // should roll the pool without an instantaneous kick from the walls.
+    const before=this.omega;
+    const target=mul(unit(delta.slice(0,3)),dir*Math.min(2.08,angle*15,Math.sqrt(24*angle)));
+    const change=add(target,mul(before,-1));
+    const rate=add(before,mul(change,Math.min(1,15*dt/(Math.hypot(...change)||1))));
+    const axis=unit(rate);
+    const done=angle<.00015 && Math.hypot(...rate)<.005;
+    const step=done ? 0 : Math.hypot(...rate)*dt;
+    const dq=rotation(axis,step);
+    this.q=done ? this.goal.slice() : product(this.q,dq);
+    const after=this.omega=mul(axis,step/dt);
+    const undo=inverse(dq);
+    // Transform inertial velocities between successive tank frames. This
+    // retains the water's momentum when the walls accelerate or stop.
+    const A=[], B=[];
+    for(const e of axes) {
+      const r=cross(before,e);
+      A.push(...turn(undo,add(e,mul(r,-dt))));
+      B.push(...add(turn(undo,r),mul(cross(after,e),-1)));
+    }
+    const gravity=turn(inverse(this.q),[0,-GRAVITY/METRES*dt,0]);
+    return {A,B,gravity};
+  }
+  advectVelocity(dt) {
+    const {A,B,gravity}=this.spin(dt), [X,Y,T]=this.loc;
+    const [u,v,w]=this.vel, [a,b,c]=this.next, f=this.phi;
+    const id=this.cells, h=dt/DX, cap=.96/h;
+    // The default pool retains 99.3% of its velocity per 90 Hz step.
+    const retention=Math.pow(.993,dt*90*dampingSetting());
+    for(let n=0;n<id.length;++n) {
+      const i=id[n];
+      if(f[i]>3.5) { a[i]=b[i]=c[i]=0; continue; }
+      // Backtrace the staggered field in the moving tank.
+      const x=-.5*h*(u[i]+u[i-1]), y=-.5*h*(v[i]+v[i-S]), z=-.5*h*(w[i]+w[i-Z]);
+      const dx=clamp(x,-.999,.999),dy=clamp(y,-.999,.999),dz=clamp(z,-.999,.999);
+      const ix=Math.floor(dx), iy=Math.floor(dy), iz=Math.floor(dz);
+      const q=i+ix+iy*S+iz*Z;
+      const ux=trilerp(u,q,dx-ix,dy-iy,dz-iz)*retention;
+      const vy=trilerp(v,q,dx-ix,dy-iy,dz-iz)*retention;
+      const wz=trilerp(w,q,dx-ix,dy-iy,dz-iz)*retention;
+      const rx=X[i],ry=Y[i],rz=T[i];
+      a[i]=clamp(ux*A[0]+vy*A[3]+wz*A[6]+B[0]*(rx+DX*.5)+B[3]*ry+B[6]*rz+gravity[0],-cap,cap);
+      b[i]=clamp(ux*A[1]+vy*A[4]+wz*A[7]+B[1]*rx+B[4]*(ry+DX*.5)+B[7]*rz+gravity[1],-cap,cap);
+      c[i]=clamp(ux*A[2]+vy*A[5]+wz*A[8]+B[2]*rx+B[5]*ry+B[8]*(rz+DX*.5)+gravity[2],-cap,cap);
+    }
+    this.next=this.vel;
+    this.vel=[a,b,c];
+    for(const [i,d,k] of this.edges) this.vel[k][d<0 ? i+d : i]=0;
+  }
+  project() {
+    const [u,v,w]=this.vel, id=this.cells, p=this.pressure, f=this.phi;
+    const {invDiag,rhs,wet,solid}=this;
+    let nwet=0;
+    for(let t=0;t<id.length;++t) {
+      const i=id[t];
+      if(f[i]>=0) { p[i]=0; continue; }
+      let diag=0;
+      for(let k=0;k<6;++k) {
+        const j=i+neighbours[k];
+        if(!solid[j]) diag+=f[j]<0 ? 1 : Math.min(16,1-f[j]/f[i]);
+      }
+      rhs[i]=u[i-1]-u[i]+v[i-S]-v[i]+w[i-Z]-w[i];
+      invDiag[i]=1/diag;
+      wet[nwet++]=i;
+    }
+    // Solve the pressure Poisson equation. Zero normal flow at solid walls,
+    // atmospheric pressure at the sub-cell water/air crossing.
+    for(let sweep=0;sweep<14;++sweep) {
+      for(let t=0;t<nwet;++t) {
+        const i=wet[t];
+        const value=p[i-1]+p[i+1]+p[i-S]+p[i+S]+p[i-Z]+p[i+Z]+rhs[i];
+        p[i]+=1.72*(value*invDiag[i]-p[i]);
+      }
+    }
+    for(let k=0;k<3;++k) {
+      const a=this.vel[k], d=strides[k], tmp=this.next[k];
+      for(let n=0;n<id.length;++n) {
+        const i=id[n], j=i+d;
+        if(solid[j]) { a[i]=tmp[i]=0; continue; }
+        const l=f[i]<0, r=f[j]<0;
+        if(l || r) {
+          const theta=l===r ? 1 : Math.min(16,l ? 1-f[j]/f[i] : 1-f[i]/f[j]);
+          a[i]+=(p[i]-p[j])*theta;
+          tmp[i]=1;
+        } else tmp[i]=0;
+      }
+      // Extrapolate the projected velocity just outside the free surface.
+      for(let n=0;n<id.length;++n) {
+        const i=id[n];
+        if(tmp[i] || solid[i+d]) continue;
+        if(f[i]>2.1) { a[i]=0; continue; }
+        let sum=0, count=0;
+        for(let j=0;j<6;++j) {
+          const m=i+neighbours[j];
+          if(!solid[m] && tmp[m]) {sum+=a[m];++count;}
+        }
+        a[i]=count ? sum/count : a[i]*.6;
+      }
+    }
+    for(const [i,d,k] of this.edges) {
+      for(let j=0;j<3;++j) this.vel[j][i+d]=j===k ? 0 : this.vel[j][i];
+    }
+  }
+  moveSurface(dt) {
+    const [u,v,w]=this.vel, id=this.cells, f=this.phi, dst=this.nextPhi;
+    const h=-.5*dt/DX;
+    for(let n=0;n<id.length;++n) {
+      const i=id[n];
+      const x=clamp(h*(u[i]+u[i-1]),-.999,.999);
+      const y=clamp(h*(v[i]+v[i-S]),-.999,.999);
+      const z=clamp(h*(w[i]+w[i-Z]),-.999,.999);
+      const ix=Math.floor(x), iy=Math.floor(y), iz=Math.floor(z);
+      const val=trilerp(f,i+ix+iy*S+iz*Z,x-ix,y-iy,z-iz);
+      // Relax the level set toward unit gradient without moving its zero.
+      const s=f[i]/Math.sqrt(f[i]*f[i]+1);
+      const sign=s>0?1:-1;
+      const a=Math.max(0,sign*(f[i]-f[i+1]),sign*(f[i]-f[i-1]));
+      const b=Math.max(0,sign*(f[i]-f[i+S]),sign*(f[i]-f[i-S]));
+      const c=Math.max(0,sign*(f[i]-f[i+Z]),sign*(f[i]-f[i-Z]));
+      dst[i]=clamp(val-.26*s*(Math.sqrt(a*a+b*b+c*c)-1),-G,G);
+      // A strand thinner than the grid otherwise gets stretched into a
+      // persistent needle. Relax only these sharp, under-resolved tips.
+      if(dt && f[i]>-1.5 && f[i]<.95) {
+        const bend=f[i-1]+f[i+1]+f[i-S]+f[i+S]+f[i-Z]+f[i+Z]-6*f[i];
+        dst[i]+=Math.min(.24,.084*Math.max(0,bend-.91));
+      }
+    }
+    // A wall can push on the liquid, but does not exert suction. Allow air
+    // to enter at overhead contacts under tension when the tank rolls over.
+    if(dt>0) {
+      const up=turn(inverse(this.q),[0,1,0]);
+      for(const [i,d,k] of this.edges) {
+        const overhang=up[k]*Math.sign(d);
+        // Once a moving wall carries less than one cell of water, its
+        // zero normal velocity can pin the last film to an upright face.
+        // Drain it on the gravity time scale across the thickness of the
+        // film. A supported pool and crests fed from inside are unaffected.
+        if(overhang>-.78 && f[i]<.4 && f[i-d]>-.18 && f[i-d]-f[i]>.37) {
+          const thin=clamp((f[i-d]+.18)*2,0,1)*clamp((f[i-d]-f[i]-.37)*4,0,1);
+          const drain=dt*Math.sqrt(2*GRAVITY/(DX*METRES))*thin*clamp(1+1.28*overhang,0,1);
+          dst[i]+=drain;
+        }
+        if(overhang<.24) continue;
+        const pull=-this.pressure[i];
+        if(pull>.012 && f[i]>-2.5) {
+          dst[i]=Math.max(dst[i],Math.min(.32,2.1*pull));
+        }
+        // At less than a cell thick there is no interior face left to
+        // transport an unsupported film off the lid. Drain it at the local
+        // free-fall rate and include it in the volume projection below.
+        if(f[i]<.92 && f[i-d]>-.05 && f[i-d]>f[i]+.17 && pull>-.023) {
+          const speed=Math.sqrt(2*GRAVITY/METRES*DX*overhang);
+          dst[i]=Math.max(dst[i],f[i]+dt*speed/DX);
+        }
+      }
+    }
+    this.phi=dst;this.nextPhi=f;
+    // Project the reconstructed volume back onto the requested fill fraction.
+    const volume=this.fill*.5*id.length;
+    let shift=0;
+    // Editing the fill can move the surface across the entire tank in one
+    // operation. Solve that change immediately, including while paused.
+    const edits=dt===0;
+    let lo=-G-1, hi=G+1;
+    for(let iter=0;iter<(edits ? 32 : 4);++iter) {
+      let amount=0,area=0;
+      for(let t=0;t<id.length;++t) {
+        const v=.5-dst[id[t]]-shift;
+        amount+=clamp(v,0,1);
+        if(v>0 && v<1) ++area;
+      }
+      if(Math.abs(amount-volume)<.001) break;
+      if(amount>volume) lo=shift;
+      else hi=shift;
+      const step=(amount-volume)/Math.max(area,G*G*.28);
+      const next=shift+(edits ? step : clamp(step,-.7,.7));
+      shift=next>lo && next<hi ? next : (hi+lo)*.5;
+    }
+    for(let t=0;t<id.length;++t) dst[id[t]]+=shift;
+    this.seal();
+  }
+  step(dt) {
+    this.fill=depthSetting();
+    this.advectVelocity(dt);
+    this.project();
+    this.moveSurface(dt);
+  }
+  surge(direction) {
+    const d=turn(inverse(this.q),direction);
+    const side=turn(inverse(this.q),cross([0,1,0],direction));
+    // Apply the selected push once. It falls off with depth over the
+    // length scale of the fundamental standing wave.
+    const push=Number(byId('push').value)/METRES;
+    for(const i of this.cells) {
+      const offset=side[0]*this.loc[0][i]+side[1]*this.loc[1][i]+side[2]*this.loc[2][i];
+      const speed=push*Math.exp(Math.min(this.phi[i],0)*DX*PI*.5-1.08*offset*offset);
+      for(let j=0;j<3;++j) this.vel[j][i]=clamp(this.vel[j][i]+d[j]*speed,-4,4);
+    }
+  }
+  prepare() {
+    const tex=this.volumeTexture,f=this.phi;
+    for(const i of this.cells) {
+      const p=i*4;
+      tex[p]=f[i]*DX;
+      tex[p+1]=(f[i+1]-f[i-1])*(this.solid[i+1]||this.solid[i-1]?1:.5);
+      tex[p+2]=(f[i+S]-f[i-S])*(this.solid[i+S]||this.solid[i-S]?1:.5);
+      tex[p+3]=(f[i+Z]-f[i-Z])*(this.solid[i+Z]||this.solid[i-Z]?1:.5);
+    }
+    return tex;
+  }
+}
+const tank=new Liquid();
+
+// Resolved cavities live in the level set. Smaller volumes of entrained air
+// travel with the MAC velocities, then collect and drain on the free surface.
+const AIR_LIMIT=3200, AIR_GRID=96, AIR_SIDE=AIR_GRID+4;
+const noiseSigned=()=>Math.random()*2-1;
+class Whitewater {
+  constructor() {
+    this.pos=float(3*AIR_LIMIT);
+    this.slip=float(3*AIR_LIMIT);
+    this.radius=float(AIR_LIMIT);
+    this.age=float(AIR_LIMIT);
+    this.life=float(AIR_LIMIT);
+    this.froth=new Uint8Array(AIR_LIMIT);
+    this.points=float(4*AIR_LIMIT);
+    this.density=new Uint8Array(AIR_SIDE**3*2);
+    this.contacts=[];
+    this.queue=new Int32Array(G**3);
+    this.tag=new Uint8Array(V);
+    this.lastPocket=new Uint8Array(V);
+    this.pockets=new Uint8Array(V);
+    this.reset();
+  }
+  reset() {
+    this.count=this.clouds=this.beads=this.tick=this.pinchOffs=0;
+    foam.clear();
+    this.contacts.length=0;
+    this.lastPocket.fill(0);
+    this.density.fill(0);
+  }
+  seed(x,y,z,vx,vy,vz,r,foam) {
+    if(this.count>=AIR_LIMIT) return;
+    const j=this.count++,i=j*3, b=1-r;
+    this.pos[i]=clamp(x,-b,b);
+    this.pos[i+1]=clamp(y,-b,b);
+    this.pos[i+2]=clamp(z,-b,b);
+    this.slip[i]=vx; this.slip[i+1]=vy; this.slip[i+2]=vz;
+    this.radius[j]=r;
+    this.age[j]=0;
+    this.life[j]=foam ? .16+Math.random()*.52 : 1.65+Math.random()*1.05;
+    this.froth[j]=foam?1:0;
+  }
+  remove(j) {
+    const end=--this.count;
+    this.froth[j]=this.froth[end];
+    this.radius[j]=this.radius[end];
+    this.age[j]=this.age[end];
+    this.life[j]=this.life[end];
+    for(let k=0;k<3;++k) {
+      this.pos[3*j+k]=this.pos[3*end+k];
+      this.slip[3*j+k]=this.slip[3*end+k];
+    }
+  }
+  refit() {
+    // The fill slider can move the surface a long way while paused. Resolve
+    // submerged and exposed parcels immediately, without advancing the clock.
+    this.clouds=0;
+    foam.clear();
+    this.contacts.length=0;
+    this.lastPocket.fill(0);
+    for(let j=this.count-1;j>=0;--j) {
+      const k=3*j;
+      const d=tank.distance(this.pos[k],this.pos[k+1],this.pos[k+2]);
+      if(d>.025) {this.remove(j);continue;}
+      if(d<-.025) this.froth[j]=0;
+      else if(d>0) {
+        this.froth[j]=1;
+        this.life[j]=Math.min(this.life[j],this.age[j]+.35);
+      }
+      this.clouds+=this.froth[j];
+    }
+  }
+  // Each impact pulls a narrow plume into the water. Randomness only
+  // distributes the bubble sizes and positions within that plume.
+  burst(p,n,up,amount,energy,tangent=null) {
+    const drift=[noiseSigned(),noiseSigned(),noiseSigned()];
+    for(let j=0;j<amount;++j) {
+      const diameter=1.1+4*Math.random()**1.36+3.8*energy*Math.random()**12;
+      const pull=Math.random()**.78;
+      const speed=pull*(.56+.66*energy)+.08;
+      const inset=(14+pull*(41+44*energy))*MM;
+      const spread=(29+energy*38)*(1-.48*pull)*MM;
+      const along=tangent ? (noiseSigned()+noiseSigned())*DX*.67 : 0;
+      const x=p[0]+spread*noiseSigned()-inset*n[0]+(tangent ? along*tangent[0] : 0);
+      const y=p[1]+spread*noiseSigned()-inset*n[1]+(tangent ? along*tangent[1] : 0);
+      const z=p[2]+spread*noiseSigned()-inset*n[2]+(tangent ? along*tangent[2] : 0);
+      const d=tank.distance(x,y,z);
+      if(d>.04) continue;
+      const offset=Math.max(0,d+inset);
+      const kick=.072+.098*energy;
+      this.seed(x-offset*n[0],y-offset*n[1],z-offset*n[2],
+        kick*(.5*drift[0]+noiseSigned())-speed*up[0],
+        kick*(.5*drift[1]+noiseSigned())-speed*up[1],
+        kick*(.5*drift[2]+noiseSigned())-speed*up[2],diameter*.5*MM,false);
+    }
+  }
+  disturb(world,stir) {
+    const inv=inverse(tank.q), p=turn(inv,world), up=turn(inv,[0,1,0]);
+    // Stirring displaces water. Air is only entrained if a wave breaks.
+    const {cells,loc,vel,phi}=tank, radius=stir ? .061 : .098;
+    for(let j=0;j<cells.length;++j) {
+      const i=cells[j];
+      const x=loc[0][i]-p[0],y=loc[1][i]-p[1],z=loc[2][i]-p[2];
+      const d=(x*x+y*y+z*z)/(radius*radius);
+      if(d>7 || phi[i]>1) continue;
+      const push=(stir?.19:.74)*Math.exp(-.84*d);
+      for(let k=0;k<3;++k) vel[k][i]-=up[k]*push;
+    }
+  }
+  // Find disconnected gas components. A newly pinched-off pocket feeds a
+  // plume at its lower boundary, without reseeding it on every solver step.
+  cavities(up) {
+    const {cells,phi}=tank, {queue,tag,lastPocket,pockets}=this;
+    tag.fill(0); pockets.fill(0);
+    let largest=0,begin=0,end=0;
+    for(let j=0;j<cells.length;++j) {
+      const seed=cells[j];
+      if(tag[seed] || phi[seed]<=0) continue;
+      let head=end;
+      queue[end++]=seed;tag[seed]=1;
+      while(head<end) {
+        const i=queue[head++];
+        for(let k=0;k<6;++k) {
+          const next=i+neighbours[k];
+          if(!tag[next] && !tank.solid[next] && phi[next]>0) {
+            tag[next]=1;queue[end++]=next;
+          }
+        }
+      }
+      if(end-begin>largest) largest=end-begin;
+      tag[seed]=2;
+      begin=end;
+    }
+    begin=0;
+    while(begin<end) {
+      let k=begin, wasOpen=true, cx=0,cy=0,cz=0;
+      do {
+        const i=queue[k++];
+        cx+=tank.loc[0][i]; cy+=tank.loc[1][i]; cz+=tank.loc[2][i];
+        if(lastPocket[i]) wasOpen=false;
+      } while(k<end && tag[queue[k]]!==2);
+      const size=k-begin;
+      if(size<largest && size<180) {
+        for(let a=begin;a<k;++a) {
+          const i=queue[a];
+          pockets[i]=1;
+          for(let h=0;h<6;++h) pockets[i+neighbours[h]]=1;
+        }
+        if(wasOpen) {
+          ++this.pinchOffs;
+          // Find a real gas/liquid crossing near the bottom of this pocket.
+          // A centroid alone can miss the interface of a thin or curved gap.
+          const target=add([cx/size,cy/size,cz/size],mul(up,-DX*Math.cbrt(size)));
+          let best=Infinity,point,normal;
+          for(let a=begin;a<k;++a) {
+            const i=queue[a];
+            for(let h=0;h<6;++h) {
+              const d=neighbours[h],j=i+d;
+              if(tank.solid[j] || phi[j]>=0) continue;
+              const t=phi[i]/(phi[i]-phi[j]);
+              const p=tank.loc.map(x=>x[i]+(x[j]-x[i])*t);
+              const delta=add(p,mul(target,-1));
+              const dist=dot(delta,delta);
+              if(dist>=best) continue;
+              best=dist;
+              point=p;
+              normal=mul(axes[h>>1],-Math.sign(d));
+            }
+          }
+          if(point) this.burst(point,normal,up,Math.min(74,22+size*5),1);
+        }
+      }
+      begin=k;
+    }
+    this.pockets=lastPocket;this.lastPocket=pockets;
+  }
+  breakers(up) {
+    const {edges,cells,phi:f,loc,vel,omega,solid}=tank;
+    const hits=[];
+    const threshold=Math.sqrt(GRAVITY*DX*METRES);
+    // Sample incoming water two faces before the wall. A wall can make
+    // spray only where that stream turns into a rising, advancing crest.
+    // Wall approach is relative to the box, rise is measured in world space.
+    for(const [i,d,k] of edges) {
+      if(f[i]<-.8 || f[i]>.08 || f[i-d]>.48) continue;
+      const approach=Math.sign(d)*vel[k][d>0 ? i-2*d : i-d]*METRES;
+      if(approach<.32*threshold) continue;
+      const p=loc.map(a=>a[i]);
+      const rel=vel.map((a,j)=>.5*(a[i]+a[i-strides[j]]));
+      const v=add(rel,cross(omega,p));
+      const rise=dot(v,up)*METRES;
+      const flux=rise*approach/(threshold*threshold);
+      if(rise<.74*threshold || flux<.54) continue;
+      const n=unit(strides.map(s=>f[i+s]-f[i-s]));
+      if(dot(n,rel)<.24 || dot(n,up)<.15) continue;
+      const energy=clamp((flux-1.1)*.67,0,1);
+      const impact=clamp((flux-.54)/1.86,0,1);
+      const entrain=approach>=.48*threshold && rise>=threshold && flux>=1.18;
+      const wall=mul(axes[k],Math.sign(d));
+      hits.push({p:add(p,mul(n,-f[i]*DX)),n,v,energy,impact,entrain,wall,tangent:unit(cross(n,wall))});
+    }
+    // A plunging sheet can close on another part of the free surface.
+    // Require water on both sides of the gas gap and a closing velocity.
+    for(let t=0;t<cells.length;++t) {
+      const i=cells[t];
+      if(f[i]<0 || f[i]>.7) continue;
+      for(let k=0;k<3;++k) {
+        const d=strides[k];
+        if(solid[i-d] || solid[i+d] || f[i-d]>=0 || f[i+d]>=0) continue;
+        const speed=(vel[k][i-d]-vel[k][i])*METRES;
+        if(speed<1.5*threshold) continue;
+        const n=mul(axes[k],up[k]<0 ? -1 : 1);
+        const tangent=unit(cross(up,Math.abs(up[0])<.8 ? axes[0] : axes[2]));
+        hits.push({p:add(loc.map(a=>a[i]),mul(n,-DX*f[i])),n,energy:clamp(speed/4,.4,1),
+          entrain:true,tangent});
+        break;
+      }
+    }
+    // Integrate neighboring parts of a breaking front as a narrow ribbon.
+    // Once sampled, each patch must move or subside before it emits again.
+    const recent=this.contacts;
+    while(recent.length && (this.tick-recent[0].tick)*STEP>.24) recent.shift();
+    hits.sort((a,b)=>b.energy-a.energy);
+    let count=0;
+    for(const {p,n,v,energy,impact,tangent,wall,entrain} of hits) {
+      if(recent.some(({pos,tick})=>(pos[0]-p[0])**2+(pos[1]-p[1])**2+(pos[2]-p[2])**2<
+        (tick===this.tick ? .97*DX : .19)**2)) continue;
+      recent.push({pos:p,tick:this.tick});
+      if(entrain) this.burst(p,n,up,Math.round(4+32*energy),energy,tangent);
+      spray.crest(p,v ? n : up,v || mul(up,energy),energy,tangent,wall || [0,0,0],impact);
+      if(++count===24) break;
+    }
+  }
+  step(dt) {
+    const up=turn(inverse(tank.q),[0,1,0]);
+    const {pos,slip,age,life,radius,froth}=this, f=tank.phi,[u,v,w]=tank.vel;
+    if(++this.tick%3===0) this.breakers(up);
+    if(this.tick%4===0) this.cavities(up);
+    foam.step(dt);
+    const drag=Math.exp(-dt*9.2), glide=Math.exp(-dt*4.);
+    let clouds=0;
+    for(let j=this.count-1;j>=0;--j) {
+      const k=3*j;
+      const t=age[j]+=dt;
+      if(t>=life[j]) {this.remove(j);continue;}
+      const x=pos[k],y=pos[k+1],z=pos[k+2];
+      const a=clamp((x+1)/DX+.5,1,G-.00001),b=clamp((y+1)/DX+.5,1,G-.00001),c=clamp((z+1)/DX+.5,1,G-.00001);
+      const ix=a|0,iy=b|0,iz=c|0,i=ix+S*iy+Z*iz;
+      const fx=a-ix,fy=b-iy,fz=c-iz;
+      const depth=trilerp(f,i,fx,fy,fz)*DX;
+      if(depth>.045) {this.remove(j);continue;}
+      if(!froth[j] && depth>=-radius[j]) {
+        sound.bubble(x,y,z,radius[j]*METRES);
+        if(radius[j]>3*MM && depth<.012) {
+          const world=turn(tank.q,[x,y,z]);
+          if(Math.max(Math.abs(world[0]),Math.abs(world[2]))<1)
+            water.disturb(world[0],world[2],.014,radius[j]*.53);
+        }
+        froth[j]=1;
+        age[j]=0;
+        life[j]=.32+Math.random()*.76;
+        slip[k]=.037*noiseSigned();slip[k+1]=.037*noiseSigned();slip[k+2]=.037*noiseSigned();
+      } else if(froth[j] && depth<-.04) {
+        this.remove(j);continue;
+      }
+      const surface=froth[j]!==0;
+      const damp=surface ? glide : drag;
+      let dx=trilerp(u,i-(fx<.5 ? 1:0),fx<.5?fx+.5:fx-.5,fy,fz)+(slip[k]*=damp);
+      let dy=trilerp(v,i-(fy<.5 ? S:0),fx,fy<.5?fy+.5:fy-.5,fz)+(slip[k+1]*=damp);
+      let dz=trilerp(w,i-(fz<.5 ? Z:0),fx,fy,fz<.5?fz+.5:fz-.5)+(slip[k+2]*=damp);
+      if(surface || depth>0) {
+        // Project foam back to the advecting interface. Tangential flow
+        // stretches it into thin streaks even after a wave has passed.
+        const nx=f[i+1]-f[i-1],ny=f[i+S]-f[i-S],nz=f[i+Z]-f[i-Z];
+        const length=Math.sqrt(nx*nx+ny*ny+nz*nz);
+        const scale=1/Math.max(.22,length);
+        const step=clamp(depth*28,-1.2,1.2)*scale;
+        dx-=nx*step;dy-=ny*step;dz-=nz*step;
+        if(surface) ++clouds;
+      } else {
+        // Larger bubbles rise faster. An inclined face blocks only the
+        // normal motion, allowing trapped air to slide upward along it.
+        const rise=Math.min(.29,.142*Math.sqrt(2*radius[j]/MM))/METRES;
+        dx+=up[0]*rise;dy+=up[1]*rise;dz+=up[2]*rise;
+      }
+      const limit=1-radius[j];
+      pos[k]=clamp(x+dx*dt,-limit,limit);
+      pos[k+1]=clamp(y+dy*dt,-limit,limit);
+      pos[k+2]=clamp(z+dz*dt,-limit,limit);
+    }
+    this.clouds=clouds;
+  }
+  prepare() {
+    // Rasterize each parcel into a compact two-channel volume. The first
+    // channel stores surface foam and the second stores submerged microbubbles.
+    const {density,pos,radius,age,life,froth,points}=this;
+    density.fill(0);
+    const d=AIR_SIDE,s=.5*AIR_GRID;
+    let vtx=0,film=this.count;
+    for(let j=0;j<this.count;++j) {
+      const k=j*3, surface=froth[j], r=radius[j];
+      const x=pos[k],y=pos[k+1],z=pos[k+2];
+      const fade=clamp((life[j]-age[j])*(surface?8:2.5),0,1)*clamp(age[j]*32+.28,0,1);
+      const a=(x+1)*s+1.5,b=(y+1)*s+1.5,c=(z+1)*s+1.5;
+      const ix=a|0,iy=b|0,iz=c|0;
+      // Thin, short-lived films of fresh water. Single bubbles are drawn
+      // individually. Only compact groups contribute appreciable scattering.
+      const weight=(surface ? 171*Math.exp(-1.86*age[j]) : 65*Math.exp(-1.7*age[j]))*fade;
+      const inv=surface ? .39 : .42;
+      for(let l=iz-1;l<=iz+2;++l) for(let m=iy-1;m<=iy+2;++m) {
+        const yz=(l-c)*(l-c)+(m-b)*(m-b);
+        const offset=2*(l*d*d+m*d)+1-surface;
+        for(let n=ix-1;n<=ix+2;++n) {
+          const g=1-(yz+(n-a)*(n-a))*inv;
+          if(g<=0) continue;
+          const index=offset+n*2;
+          density[index]+=g*g*weight*(1-density[index]/255);
+        }
+      }
+      const index=4*(surface ? --film : vtx++);
+      points[index]=x; points[index+1]=y; points[index+2]=z;
+      points[index+3]=-r*Math.sqrt(fade);
+    }
+    this.beads=vtx;
+    this.clouds=this.count-vtx;
+    foam.paint(density);
+  }
+}
+// Foam is surface area, independent of the much smaller number of individually
+// resolved bubbles. Transport patches on the same moving 3D free surface.
+class Foam {
+  constructor() {
+    this.parcels=[];
+  }
+  clear() {this.parcels.length=0;}
+  scatter(p,n,tangent,energy,ring=0) {
+    const u=tangent || unit(cross(n,Math.abs(n[0])<.75?axes[0]:axes[1]));
+    const v=unit(cross(n,u));
+    const count=ring ? 32 : Math.ceil(6+18*energy);
+    const phase=Math.random()*PI*2;
+    for(let j=0;j<count && this.parcels.length<2100;++j) {
+      const angle=ring ? phase+(j%7)*2*PI/7+.32*noiseSigned() : Math.random()*2*PI;
+      const r=ring ? ring*(1+.21*Math.sin(angle*3)+.15*noiseSigned()) : Math.random()**.61*(.068+.104*energy);
+      const a=r*Math.cos(angle)*(tangent?1.36:1),b=r*Math.sin(angle);
+      const pos=add(p,add(mul(u,a),mul(v,b))).map(x=>clamp(x,-.998,.998));
+      const slip=add(mul(u,.18*noiseSigned()),mul(v,.21*noiseSigned()));
+      if(ring) for(let k=0;k<3;++k) slip[k]+=2.1*(pos[k]-p[k]);
+      // The return current unfolds the aerated edge toward open water.
+      for(let k=0;k<3;++k) if(Math.abs(pos[k])>.91) slip[k]-=.28*pos[k];
+      this.parcels.push({pos,slip,age:0,life:(.62+.9*Math.random())*(.6+.69*energy),
+        scale:(.56+Math.random()*.85)*energy});
+    }
+  }
+  step(dt) {
+    const parcels=this.parcels,f=tank.phi;
+    for(let j=parcels.length-1;j>=0;--j) {
+      const parcel=parcels[j],{pos,slip}=parcel;
+      const gap=tank.distance(...pos);
+      parcel.age+=dt;
+      if(parcel.age>=parcel.life || Math.abs(gap)>.135) {
+        parcels[j]=parcels[parcels.length-1];parcels.pop();continue;
+      }
+      const x=clamp(1+Math.floor((pos[0]+1)/DX),1,G);
+      const y=clamp(1+Math.floor((pos[1]+1)/DX),1,G);
+      const z=clamp(1+Math.floor((pos[2]+1)/DX),1,G);
+      const i=x+y*S+z*Z;
+      const n=unit([f[i+1]-f[i-1],f[i+S]-f[i-S],f[i+Z]-f[i-Z]]);
+      const vel=sampleFlow(...pos);
+      for(let k=0;k<3;++k) {
+        slip[k]*=.983;
+        pos[k]=clamp(pos[k]+dt*(vel[k]+slip[k])-.59*gap*n[k],-.998,.998);
+      }
+    }
+  }
+  paint(density) {
+    const d=AIR_SIDE,s=AIR_GRID*.5;
+    for(const {pos,age,life,scale} of this.parcels) {
+      const x=(pos[0]+1)*s+1.5,y=(pos[1]+1)*s+1.5,z=(pos[2]+1)*s+1.5;
+      const fade=1-age/life;
+      const weight=Math.min(181,136*scale)*fade*clamp(26*age,0,1);
+      const inv=1/(3.55+2.4*scale);
+      for(let k=Math.max(0,(z|0)-2);k<=Math.min(d-1,(z|0)+3);++k)
+        for(let j=Math.max(0,(y|0)-2);j<=Math.min(d-1,(y|0)+3);++j) {
+          const r=(k-z)**2+(j-y)**2;
+          for(let h=Math.max(0,(x|0)-2);h<=Math.min(d-1,(x|0)+3);++h) {
+            const t=1-inv*(r+(h-x)**2);
+            if(t<=0) continue;
+            const idx=2*((k*d+j)*d+h);
+            density[idx]+=weight*t*t*(1-density[idx]/255);
+          }
+        }
+    }
+  }
+}
+const foam=new Foam();
+// The soundtrack is synthesized sample by sample, with no looping recording.
+// This class runs on the audio thread. All random variation is independent
+// of the physics generator, so muting cannot change the simulated water.
+class WaterSynth {
+  constructor(rate) {
+    this.rate=rate;
+    this.tail=new Float32Array(16384);
+    this.other=new Float32Array(16384);
+    this.left=new Float32Array(8192);
+    this.right=new Float32Array(8192);
+    this.filter=new Float32Array(8);
+    this.poles=[34,225,1150,6450].map(hz=>1-Math.exp(-6.283185*hz/rate));
+    this.loss=[.17,.091,.045,.081].map(t=>Math.exp(-1/(t*rate)));
+    this.rise=[.032,.019,.014].map(t=>1-Math.exp(-1/(t*rate)));
+    this.lapRate=1-Math.exp(-1/(.075*rate));
+    this.meterRate=1-Math.exp(-1/(.007*rate));
+    this.attack=1-Math.exp(-1/(.003*rate));
+    this.release=1-Math.exp(-1/(.15*rate));
+    this.seed=719242;
+    this.clear();
+  }
+  clear() {
+    this.tail.fill(0);this.other.fill(0);
+    this.left.fill(0);this.right.fill(0);this.filter.fill(0);
+    this.flow=this.goal=this.pan=this.targetPan=this.crash=this.fizz=this.body=0;
+    this.impactPan=this.index=this.idle=this.wash=this.spray=this.slap=0;
+    this.front=0;
+    this.foam=this.aeration=0;
+    this.lapL=this.lapR=this.targetL=this.targetR=0;
+    this.power=0;
+    this.gain=1;
+  }
+  random() {
+    let x=this.seed;
+    x^=x<<13;x^=x>>>17;x^=x<<5;this.seed=x;
+    return (x>>>0)/4294967296;
+  }
+  // A collapsing air volume rings briefly. Smaller bubbles have higher
+  // resonance and a shorter, brighter attack. Integrate into future samples.
+  ring(hz,amp,pan,delay,cycles,chirp) {
+    if(amp<=0) return;
+    const f=Math.min(hz,this.rate*.195);
+    const tau=cycles/f;
+    const n=Math.min(10000,Math.ceil(this.rate*tau*5));
+    let k=this.index+Math.round(delay*this.rate),phase=0;
+    const da=6.283185*f/this.rate, fall=Math.exp(-1/(this.rate*tau));
+    const attack=Math.exp(-f*2.35/this.rate);
+    const l=Math.sqrt(.5-.43*pan),r=Math.sqrt(.5+.43*pan);
+    let env=amp,rise=1;
+    for(let j=0;j<n;++j) {
+      phase+=da*(1+chirp*(1-env/amp));
+      const s=Math.sin(phase)*env*(1-rise);
+      this.tail[k&16383]+=l*s;this.other[k&16383]+=r*s;
+      ++k;env*=fall;rise*=attack;
+    }
+  }
+  drive(data) {
+    if(!data) {this.clear();return;}
+    const {flow,pan,hits,pings,froth,lapL,lapR}=data;
+    this.goal=flow;this.targetPan=pan;this.idle=0;
+    this.aeration=froth;
+    this.targetL=lapL;
+    this.targetR=lapR;
+    // A wide front breaks over a finite time. Spread its pressure pulses
+    // over the contact region rather than exciting every cell at once.
+    const extent=Math.min(1,hits.reduce((sum,h)=>sum+h[0],0)*.6);
+    this.front=Math.max(this.front,extent);
+    let sum=0,weighted=0;
+    for(const [strength,brightness,pos] of hits) {
+      const power=1-Math.exp(-strength);
+      this.wash=Math.min(1.55,this.wash+power*.78);
+      this.spray=Math.min(1.4,this.spray+power*brightness);
+      this.slap=Math.min(1.45,this.slap+power);
+      sum+=power;weighted+=pos*power;
+      // Several sizes of air pocket close at different times inside a
+      // breaking front. Harder hits excite a broader spread of frequencies.
+      for(let j=0;j<Math.ceil(31*power);++j) {
+        const hz=(90+48*brightness)*Math.pow(13,this.random());
+        this.ring(hz,(.031+.054*this.random())*Math.sqrt(power),pos,
+          (.081+.11*extent)*this.random()**1.08,1.3+2.4*this.random(),.02+.19*this.random());
+      }
+    }
+    if(sum) this.impactPan=weighted/sum;
+    for(const [f,amp,p] of pings) {
+      this.ring(f,amp,p,.019*this.random(),1.9+3.3*this.random(),.025+.16*this.random());
+    }
+  }
+  noise(sample,i,low,mid,high) {
+    const s=this.filter,c=this.poles;
+    s[i]+=c[0]*(sample-s[i]);s[i+1]+=c[1]*(sample-s[i+1]);
+    s[i+2]+=c[2]*(sample-s[i+2]);s[i+3]+=c[3]*(sample-s[i+3]);
+    return (s[i+1]-s[i])*low+(s[i+2]-s[i+1])*mid+(s[i+3]-s[i+2])*high;
+  }
+  render(L,R) {
+    if((this.idle+=L.length)>this.rate*.16) this.goal=this.aeration=0;
+    const loss=this.loss,rise=this.rise;
+    for(let i=0;i<L.length;++i) {
+      this.flow+=(this.goal-this.flow)*(1-loss[2]);
+      this.pan+=(this.targetPan-this.pan)*(1-loss[3]);
+      this.foam+=(this.aeration-this.foam)*(1-loss[3]);
+      this.lapL+=(this.targetL-this.lapL)*this.lapRate;
+      this.lapR+=(this.targetR-this.lapR)*this.lapRate;
+      this.front*=loss[0];
+      const attack=1-.53*this.front;
+      this.wash*=loss[0];this.spray*=loss[1];this.slap*=loss[2];
+      this.crash+=(this.wash-this.crash)*rise[0]*attack;
+      this.fizz+=(this.spray-this.fizz)*rise[1]*attack;
+      this.body+=(this.slap-this.body)*rise[2]*attack;
+      const flow=this.flow,foam=this.crash,jet=this.fizz;
+      // The small waves at the waterline make a soft wash with overlapping
+      // short resonances. Their location follows the current view.
+      const lap=.5*(this.lapL+this.lapR);
+      const pan=(this.pan*flow+this.impactPan*(foam+jet)+.04*(this.lapR-this.lapL))/
+        (flow+foam+jet+.08*lap+.00001);
+      if(lap>.001 && this.random()*this.rate<lap*(34+70*lap)) {
+        const side=this.random()*2*lap<this.lapL ? -1 : 1;
+        const f=(115+55*this.random())*Math.pow(7.5,this.random());
+        this.ring(f,(.002+.009*this.random())*lap,side*(.18+.71*this.random()),
+          0,1.35+2.45*this.random(),.035+.16*this.random());
+      }
+      // The moving mass drives low, band-limited pressure fluctuations.
+      // Fast spray excites the shorter, higher bands and individual plips.
+      const low=flow*.42+foam*.5+this.body*.4+.062*lap;
+      const mid=flow*.072+foam*.16+jet*.092+this.foam*.042+.022*lap;
+      const high=flow*.005+foam*.021+jet*.061+this.foam*.022+.0024*Math.min(1,lap);
+      const active=low+high>.0001;
+      if(active && this.random()*this.rate<flow*flow*490+foam*1520+jet*1300) {
+        const f=(92+68*jet)*Math.pow(14+9*jet,this.random());
+        this.ring(f,(.016+.048*this.random())*Math.min(1.2,.22+flow*.61+foam),
+          Math.max(-1,Math.min(1,pan+this.random()*.62-.31)),0,1.35+2.9*this.random(),this.random()*.19);
+      }
+      const n=this.index&16383,m=this.index&8191;
+      let l=this.tail[n],r=this.other[n];
+      this.tail[n]=this.other[n]=0;
+      if(active) {
+        const common=this.random()-.5;
+        l+=this.noise(common+this.random()-.5,0,low,mid,high)*Math.sqrt(.5-.4*pan);
+        r+=this.noise(common+this.random()-.5,4,low,mid,high)*Math.sqrt(.5+.4*pan);
+      }
+      // Short, damped cross-channel reflections keep the splash close.
+      const a=this.left[(m-973)&8191],b=this.right[(m-1291)&8191];
+      l+=.135*b+.105*this.left[(m-2837)&8191];
+      r+=.135*a+.105*this.right[(m-3119)&8191];
+      this.left[m]=l;this.right[m]=r;
+      l=1.86*l/(1+1.86*Math.abs(l));
+      r=1.86*r/(1+1.86*Math.abs(r));
+      // Compress loud impacts about 2:1 above -29 dBFS. Use one gain
+      // for both channels to keep the stereo position stable as waves pile up.
+      this.power+=(.5*(l*l+r*r)-this.power)*this.meterRate;
+      const threshold=.035*.035;
+      const target=this.power>threshold ? Math.sqrt(Math.sqrt(threshold/this.power)) : 1;
+      this.gain+=(target-this.gain)*(target<this.gain ? this.attack : this.release);
+      // Catch very short transients before the meter has time to respond.
+      const peak=Math.max(Math.abs(l),Math.abs(r))*this.gain;
+      const over=Math.max(0,peak-.16);
+      const trim=over>0 ? (.16+over/(1+over/.10))/peak : 1;
+      L[i]=l*this.gain*trim;R[i]=r*this.gain*trim;++this.index;
+    }
+  }
+}
+
+class PoolSound {
+  constructor() {
+    this.muted=false;
+    this.ctx=null;this.active=false;
+    this.axis=[1,0,0];this.pending=[];this.sources=new Set();
+    this.clear();
+  }
+  clear() {
+    this.stepCount=0;this.hits=new Map();this.pings=[];this.pending.length=0;
+    this.edgeL=this.edgeR=0;
+    if(this.node) this.node.port.postMessage(null);
+    if(this.synth) this.synth.clear();
+    for(const src of this.sources) src.stop();
+    this.sources.clear();this.next=0;
+  }
+  async start() {
+    if(this.muted) return;
+    if(this.ctx) {
+      if(this.ctx.state==='suspended') this.ctx.resume().catch(()=>{});
+      return;
+    }
+    if(!window.AudioContext) return;
+    const ctx=this.ctx=new AudioContext({latencyHint:'interactive'});
+    this.out=ctx.createGain();this.out.connect(ctx.destination);
+    this.gate();
+    ctx.resume().catch(()=>{});
+    const source=WaterSynth.toString()+`
+      class PoolProcessor extends AudioWorkletProcessor {
+        constructor(){super();this.synth=new WaterSynth(sampleRate);
+          this.port.onmessage=e=>this.synth.drive(e.data);}
+        process(inputs,outputs){this.synth.render(outputs[0][0],outputs[0][1]);return true;}
+      }
+      registerProcessor('pool-water',PoolProcessor);`;
+    // This page also runs directly from disk, where a blob URL can have
+    // an opaque origin. Keep the whole processor in the module URL.
+    const url='data:text/javascript;charset=utf-8,'+encodeURIComponent(source);
+    try {
+      await ctx.audioWorklet.addModule(url);
+      this.node=new AudioWorkletNode(ctx,'pool-water',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2]});
+      this.node.connect(this.out);
+    } catch {
+      // Some local-file browsers do not allow worklet modules. Schedule
+      // short buffers from exactly the same physical sound model there.
+      this.synth=new WaterSynth(ctx.sampleRate);
+      this.timer=setInterval(()=>this.schedule(),12);
+    } finally {
+      for(const m of this.pending) this.send(m);
+      this.pending.length=0;
+    }
+  }
+  schedule() {
+    if(!this.active || this.ctx.state!=='running') return;
+    const ctx=this.ctx;
+    this.next=Math.max(this.next,ctx.currentTime+.004);
+    while(this.next<ctx.currentTime+.049) {
+      const buf=ctx.createBuffer(2,1024,ctx.sampleRate);
+      this.synth.render(buf.getChannelData(0),buf.getChannelData(1));
+      const src=ctx.createBufferSource();
+      src.buffer=buf;src.connect(this.out);
+      this.sources.add(src);src.onended=()=>this.sources.delete(src);
+      src.start(this.next);this.next+=buf.duration;
+    }
+  }
+  gate() {
+    if(!this.ctx) return;
+    this.active=!(this.muted || paused || document.hidden);
+    this.out.gain.setTargetAtTime(this.active ? .89 : 0,this.ctx.currentTime,.006);
+    if(!this.active) this.clear();
+  }
+  send(data) {
+    if(this.node) this.node.port.postMessage(data);
+    else if(this.synth) this.synth.drive(data);
+    else if(this.pending.length<12) this.pending.push(data);
+  }
+  pan(p) {return clamp(dot(p,this.axis)*.77,-1,1);}
+  hit(p,strength,brightness) {
+    if(!this.active || strength<=0) return;
+    const pan=this.pan(p),k=Math.round(2*pan);
+    let group=this.hits.get(k);
+    if(!group) {group=[0,0,0];this.hits.set(k,group);}
+    group[0]+=strength;group[1]+=strength*brightness;group[2]+=strength*pan;
+  }
+  bubble(x,y,z,r) {
+    if(!this.active || this.pings.length>=42) return;
+    // r in metres. Small bubbles release a very short pressure pulse.
+    this.pings.push([3.26/r,Math.min(.031,9*r),this.pan([x,y,z])]);
+  }
+  drop(p,r,speed) {
+    if(!this.active || this.pings.length>=42) return;
+    const radius=Math.max(.00055,r*clamp(.33+.068*speed,.4,.73));
+    this.pings.push([3.26/radius,Math.min(.062,4.7*r*speed),this.pan(p)]);
+  }
+  measure(right) {
+    if(!this.active) return;
+    this.axis=turn(inverse(tank.q),right);
+    if(++this.stepCount%2) return;
+    const {phi,cells,loc,vel,omega}=tank;
+    const [X,Y,T]=loc,[u,v,w]=vel;
+    let power=0,weighted=0,area=0;
+    const rot=matrix(tank.q);
+    let left=0,rightEdge=0,edges=0,crestL=0,crestR=0;
+    const rippleScale=Math.max(.5,water.wind);
+    // Relative grid velocities include the box's rotation. Measure fluid
+    // motion in the inertial frame so orbiting never counts as an impact.
+    for(let j=0;j<cells.length;j+=3) {
+      const i=cells[j];
+      if(phi[i]<-1.25 || phi[i]>0) continue;
+      const x=X[i],y=Y[i],z=T[i];
+      const vx=.5*(u[i]+u[i-1])+omega[1]*z-omega[2]*y;
+      const vy=.5*(v[i]+v[i-S])+omega[2]*x-omega[0]*z;
+      const vz=.5*(w[i]+w[i-Z])+omega[0]*y-omega[1]*x;
+      const e=Math.min(12,vx*vx+vy*vy+vz*vz);
+      const side=x*this.axis[0]+y*this.axis[1]+z*this.axis[2];
+      power+=e;weighted+=e*side;++area;
+      // Sample passing crests where the free surface meets any of the six
+      // faces. The ripple field lives in the horizontal world plane.
+      if(Math.max(Math.abs(x),Math.abs(y),Math.abs(z))>1-DX) {
+        const wx=mirrorCoord(rot[0]*x+rot[3]*y+rot[6]*z);
+        const wz=mirrorCoord(rot[2]*x+rot[5]*y+rot[8]*z);
+        const lift=(water.sample(wx,wz)-water.depth)*METRES;
+        const crest=clamp(lift/.02,0,1.5);
+        const balance=clamp(.78*side,-1,1);
+        left+=crest*crest*(1-balance);
+        rightEdge+=crest*crest*(1+balance);
+        // Keep individual high crests audible above the spatial average.
+        const lap=clamp((lift/rippleScale-.026)/.018,0,1.15)**2;
+        crestL=Math.max(crestL,lap*(1-balance));
+        crestR=Math.max(crestR,lap*(1+balance));
+        ++edges;
+      }
+    }
+    const speed=Math.sqrt(power/Math.max(1,area))*METRES;
+    const flow=1-Math.exp(-.93*Math.max(0,speed-.078));
+    const pan=clamp(weighted/(power+.00001)*.78,-1,1);
+    const hits=Array.from(this.hits.values(),([e,b,p])=>[e,b/e,p/e]);
+    const froth=1-Math.exp(-.0024*air.clouds-.00086*foam.parcels.length);
+    // Let each lap subside between crests. Keep a little water ambience
+    // even when surface ripples are set to zero.
+    const fall=Math.exp(-2*STEP/.23);
+    this.edgeL=Math.max(crestL,this.edgeL*fall);
+    this.edgeR=Math.max(crestR,this.edgeR*fall);
+    const bed=.61+.08*water.wind;
+    const lapL=bed+Math.min(.48,.6*Math.sqrt(left/Math.max(1,edges)))+.7*this.edgeL;
+    const lapR=bed+Math.min(.48,.6*Math.sqrt(rightEdge/Math.max(1,edges)))+.7*this.edgeR;
+    this.send({flow,pan,hits,pings:this.pings,froth,lapL,lapR});
+    this.hits.clear();this.pings=[];
+  }
+}
+const sound=new PoolSound();
+const air=new Whitewater();
+
+// Water unresolved by a MAC cell is carried as parcels. Reconstruct a local
+// continuous volume from them, and put their momentum back on the grid as
+// they land. The camera, refraction, shadows and light all see this volume.
+const SPRAY_LIMIT=720, SHEET_LIMIT=12300, FINE=160, BINS=24;
+const mirrorCoord=x=>2*clamp(x,-1,1)-x;
+function surfaceGap(p) {
+  const d=tank.distance(...p);
+  if(Math.abs(d)>.26) return d;
+  const w=turn(tank.q,p),f=tank.phi;
+  const i=clamp(1+Math.floor((p[0]+1)/DX),1,G)+S*clamp(1+Math.floor((p[1]+1)/DX),1,G)
+            +Z*clamp(1+Math.floor((p[2]+1)/DX),1,G);
+  const slope=turn(tank.q,[f[i+1]-f[i-1],f[i+S]-f[i-S],f[i+Z]-f[i-Z]]);
+  const t=clamp(.5*slope[1]/.86,0,1), blend=t*t*(3-2*t);
+  const wave=water.sample(mirrorCoord(w[0]),mirrorCoord(w[2]))-water.depth;
+  const side=blend<1 ? water.sample(mirrorCoord(.8*w[0]-.6*w[2]),mirrorCoord(w[1]))-water.depth : 0;
+  return d-wave*blend-.49*(1-blend)*side;
+}
+function sampleFlow(x,y,z) {
+  const a=clamp((x+1)/DX+.5,1,G-.00001), b=clamp((y+1)/DX+.5,1,G-.00001);
+  const c=clamp((z+1)/DX+.5,1,G-.00001);
+  const i=(a|0)+(b|0)*S+(c|0)*Z, fx=a%1,fy=b%1,fz=c%1;
+  const [u,v,w]=tank.vel;
+  return [trilerp(u,i-(fx<.5?1:0),(fx+.5)%1,fy,fz),
+          trilerp(v,i-(fy<.5?S:0),fx,(fy+.5)%1,fz),
+          trilerp(w,i-(fz<.5?Z:0),fx,fy,(fz+.5)%1)];
+}
+function impulse(p,v,spread) {
+  const [x,y,z]=p.map(t=>clamp(Math.floor((t+1)/DX)+1,1,G));
+  const [X,Y,Zc]=tank.loc;
+  for(let k=Math.max(1,z-2);k<=Math.min(G,z+2);++k)
+    for(let j=Math.max(1,y-2);j<=Math.min(G,y+2);++j)
+      for(let h=Math.max(1,x-2);h<=Math.min(G,x+2);++h) {
+        const i=h+S*j+Z*k;
+        if(tank.phi[i]>.95) continue;
+        const r2=(X[i]-p[0])**2+(Y[i]-p[1])**2+(Zc[i]-p[2])**2;
+        const scale=Math.exp(-r2/(spread*spread));
+        for(let m=0;m<3;++m) tank.vel[m][i]+=v[m]*scale;
+      }
+}
+class Spray {
+  constructor() {
+    this.drops=[];
+    this.cavities=[];
+    this.returns=new Map();
+    this.points=float(SPRAY_LIMIT*4);
+    this.sheet=float(SHEET_LIMIT*4);
+    this.motion=float(SHEET_LIMIT*4);
+    this.mass=float(SHEET_LIMIT);
+    this.field=new Uint8Array(FINE**3);
+    this.proximity=new Uint8Array(BINS**3);
+    this.reset();
+  }
+  reset() {
+    this.drops.length=this.cavities.length=this.count=this.tick=0;
+    this.returns.clear();
+  }
+  emit(p,v,size) {
+    if(this.drops.length<SPRAY_LIMIT && Math.max(...p.map(Math.abs))<1)
+      this.drops.push({p,v,size,age:0,gap:0});
+  }
+  parcel(p,v,weight,mass) {
+    if(this.count>=SHEET_LIMIT || Math.max(Math.abs(p[0]),Math.abs(p[1]),Math.abs(p[2]))>=1) return;
+    const i=4*this.count++,a=this.sheet,b=this.motion;
+    a[i]=p[0];a[i+1]=p[1];a[i+2]=p[2];a[i+3]=weight;
+    b[i]=v[0];b[i+1]=v[1];b[i+2]=v[2];b[i+3]=0;
+    this.mass[i/4]=mass;
+  }
+  splash(center) {
+    const inv=inverse(tank.q),local=turn(inv,center);
+    const phase=Math.random()*PI*2;
+    const drift=turn(tank.q,add(sampleFlow(...local),cross(tank.omega,local)));
+    const gap=surfaceGap(local);
+    this.cavities.push({p:local,initial:gap,deepest:gap,last:gap,age:0});
+    // Lift the displaced rim, with its local height and flow at contact.
+    // Distribute a shallow bowl of displaced water over the rim samples.
+    // Their reconstruction radius is independent of their mass in kg.
+    const samples=1220, mass=500*PI*(.057*METRES)**2*(.067*METRES);
+    for(let j=0;j<samples;++j) {
+      const theta=Math.random()*2*PI, x=Math.cos(theta),z=Math.sin(theta);
+      const crest=.53+.23*Math.sin(theta*5+phase)+.16*Math.cos(theta*8-phase)+.11*Math.sin(13*theta);
+      const r=.057+.013*noiseSigned()+.009*Math.sin(3*theta);
+      const p=add(local,turn(inv,[r*x,0,r*z]));
+      const height=clamp(surfaceGap(p),-.05,.05);
+      const t=Math.random(), spread=t*(.22+.32*t+.055*noiseSigned());
+      const pos=add(p,turn(inv,[0,-height-.014*(1-t)+.006*noiseSigned(),0]));
+      const v=[spread*x+.25*drift[0],(.82+.69*crest)*t+.07*noiseSigned(),spread*z+.25*drift[2]];
+      this.parcel(pos,v,.67+.35*Math.random(),mass/samples);
+      if(t>.85 && j%4===0) this.emit(pos,add(v,[.28*noiseSigned(),.29+.3*Math.random(),.28*noiseSigned()]),(1.35+4.7*Math.random()**2)*MM);
+    }
+    foam.scatter(local,turn(inv,[0,1,0]),null,.51,.075);
+    sound.hit(local,.17*mass,.53);
+  }
+  recover(dt,inv) {
+    // A rebound starts only when the observed cavity fills back in.
+    const up=turn(inv,[0,1,0]);
+    for(let j=this.cavities.length-1;j>=0;--j) {
+      const c=this.cavities[j],gap=surfaceGap(c.p);
+      c.age+=dt;
+      c.deepest=Math.max(c.deepest,gap);
+      const speed=(c.last-gap)/dt;
+      c.last=gap;
+      const depression=c.deepest-c.initial;
+      if(depression>.017 && speed>.07 && gap<c.initial+.73*depression && Math.abs(gap)<.12) {
+        const base=add(c.p,mul(up,-gap));
+        const lift=clamp(.48+Math.sqrt(2*GRAVITY/METRES*depression)*.64+.2*speed,.65,1.48);
+        const flow=turn(tank.q,add(sampleFlow(...base),cross(tank.omega,base)));
+        impulse(base,mul(up,lift*.21),.078);
+        const mass=500*PI*(.031*METRES)**2*(depression*METRES);
+        for(let k=0;k<248;++k) {
+          const t=Math.random(),r=.031*(1-t)+.004;
+          const origin=add(base,turn(inv,[noiseSigned()*r,-.012,noiseSigned()*r]));
+          const v=[flow[0]*.38+.04*noiseSigned(),t*lift,flow[2]*.38+.04*noiseSigned()];
+          this.parcel(origin,v,1.12-.6*t,mass/248);
+          if(k%21===0) this.emit(origin,add(v,[.19*noiseSigned(),.38,.19*noiseSigned()]),(1.2+4.4*Math.random())*MM);
+        }
+        sound.hit(base,Math.min(.18,mass*lift*.23),.22);
+      } else if(c.age<.52) continue;
+      this.cavities.splice(j,1);
+    }
+  }
+  crest(p,n,v,energy,tangent,wall,impact=energy) {
+    const q=tank.q, up=turn(inverse(q),[0,1,0]);
+    const across=unit(cross(tangent,n));
+    const direction=unit(add(add(mul(n,.67),mul(up,.48)),mul(wall,-.54)));
+    const foot=add(p,mul(n,-clamp(tank.distance(...p),-.04,.04)));
+    // Lift and curl the resolved water itself under the ejecta.
+    impulse(foot,mul(direction,.048+.082*energy),.086);
+    const world=turn(q,foot);
+    water.disturb(mirrorCoord(world[0]),mirrorCoord(world[2]),.034,-.008*(.45+energy));
+    foam.scatter(foot,n,tangent,.57+.63*Math.sqrt(impact));
+    sound.hit(foot,.021+.118*impact,.44+impact*.46);
+    const count=56+Math.floor(76*energy);
+    const mass=1000*(METRES*DX)**3*(.34+.63*energy);
+    for(let i=0;i<count;++i) {
+      const t=Math.random(), offset=noiseSigned()*DX*.84;
+      const rel=add(mul(tangent,offset),mul(across,.024*noiseSigned()));
+      const root=add(foot,rel);
+      const a=dot(root,[17,23,31])+water.time*4;
+      const variance=.85+.22*Math.sin(a)+.14*Math.cos(2.32*a);
+      const push=(.65+.76*energy)*variance;
+      const start=add(root,mul(n,-.01-.016*(1-t)+.009*noiseSigned()));
+      // A fast moving wall can outrun the crest. Keep that transport in
+      // world velocity and resolve the launch relative to the flowing lip.
+      const bulk=add(mul(v,.36+.45*t),mul(direction,push*t));
+      const vel=turn(q,add(bulk,add(mul(tangent,.18*noiseSigned()+.16*Math.sin(a)),mul(across,.12*noiseSigned()))));
+      vel[1]+=t*(.31+.13*noiseSigned());
+      const speed=Math.hypot(...vel);
+      // Keep the different speeds across the lip even during a violent
+      // roll. A hard cutoff gathers the entire leading edge into one slab.
+      if(speed>1.83) {
+        const range=.24+.69*variance;
+        const limited=1.83+range*(1-Math.exp((1.83-speed)/range));
+        for(let k=0;k<3;++k) vel[k]*=limited/speed;
+      }
+      this.parcel(start,vel,.88+.24*noiseSigned(),mass/count);
+      if(i%12===0) this.emit(root,add(vel,[.29*noiseSigned(),.35+.54*Math.random(),.29*noiseSigned()]),(1.15+5.6*Math.random()**2)*MM);
+    }
+  }
+  land(x,y,z,vx,vy,vz,mass) {
+    // Integrate the returning stream over one small patch. This avoids
+    // injecting hundreds of coincident ripples on an impact.
+    const key=((x+1)*8|0)+17*((y+1)*8|0)+289*((z+1)*8|0);
+    let r=this.returns.get(key);
+    if(!r) {r={p:[x,y,z],v:[0,0,0],mass:0};this.returns.set(key,r)}
+    r.mass+=mass;
+    r.v[0]+=mass*vx;r.v[1]+=mass*vy;r.v[2]+=mass*vz;
+  }
+  reintegrate(inv) {
+    const up=turn(inv,[0,1,0]);
+    for(const {p,v,mass} of this.returns.values()) {
+      const relative=add(turn(inv,mul(v,1/mass)),mul(add(sampleFlow(...p),cross(tank.omega,p)),-1));
+      const speed=Math.min(3,Math.hypot(...relative));
+      const strength=Math.min(1,speed*mass*.78);
+      if(strength<.006) continue;
+      const world=turn(tank.q,p);
+      impulse(p,mul(unit(relative),strength*.21),.081);
+      water.disturb(mirrorCoord(world[0]),mirrorCoord(world[2]),.025+.019*strength,.022*strength);
+      if(strength>.077) foam.scatter(p,up,null,Math.min(.9,strength*1.8));
+      sound.hit(p,strength*.48,.69);
+    }
+    this.returns.clear();
+  }
+  advanceSheet(dt,inv,oldOrientation) {
+    const a=this.sheet,b=this.motion;
+    const spin=matrix(product(inv,oldOrientation)), rot=matrix(inv);
+    const g=dt*GRAVITY/METRES;
+    let end=0;
+    for(let i=0;i<this.count*4;i+=4) {
+      const age=b[i+3]+dt, u=b[i]*dt,v=(b[i+1]-.5*g)*dt,w=b[i+2]*dt;
+      let x=spin[0]*a[i]+spin[3]*a[i+1]+spin[6]*a[i+2]+rot[0]*u+rot[3]*v+rot[6]*w;
+      let y=spin[1]*a[i]+spin[4]*a[i+1]+spin[7]*a[i+2]+rot[1]*u+rot[4]*v+rot[7]*w;
+      let z=spin[2]*a[i]+spin[5]*a[i+1]+spin[8]*a[i+2]+rot[2]*u+rot[5]*v+rot[8]*w;
+      let vx=b[i],vy=b[i+1]-g,vz=b[i+2],weight=a[i+3];
+      const r=Math.max(Math.abs(x),Math.abs(y),Math.abs(z));
+      if(r>=1) {
+        // A thin splash striking a moving wall spreads along the face.
+        // Remove only its outward normal velocity in the wall frame.
+        const p=[x,y,z],local=turn(inv,[vx,vy,vz]),wall=cross(tank.omega,p);
+        for(let k=0;k<3;++k) if(Math.abs(p[k])>=1) {
+          if((local[k]-wall[k])*p[k]>0) local[k]=wall[k];
+          p[k]=Math.sign(p[k])*.998;
+        }
+        [x,y,z]=p;
+        [vx,vy,vz]=turn(tank.q,local);
+        weight*=.68;
+      }
+      const gap=age>.054 ? surfaceGap([x,y,z]) : 0;
+      if(gap<-.004) {
+        if(age>.08) this.land(x,y,z,vx,vy,vz,this.mass[i/4]);
+        continue;
+      }
+      // A stretched lip loses continuity as it separates. Transfer part of
+      // its remaining mass to fine drops with the same position and velocity.
+      if(age>.14 && gap>.12) {
+        const previous=weight;
+        weight*=Math.exp(-dt*9*clamp((gap-.12)*6,0,1));
+        if(previous>.47 && weight<=.47 && this.drops.length<SPRAY_LIMIT) {
+          const sphereMass=1000*(4*PI/3)*METRES**3;
+          const size=Math.min((.85+3.4*Math.random()**2)*MM,Math.cbrt(this.mass[i/4]*.12/sphereMass));
+          this.emit([x,y,z],[vx,vy,vz],size);
+          this.mass[i/4]-=sphereMass*size**3;
+        }
+      }
+      // Keep travelling until contact even after a sheet has broken up
+      // below the reconstruction scale. Its momentum still reaches the pool.
+      if(age>1.5) continue;
+      a[end]=x;a[end+1]=y;a[end+2]=z;a[end+3]=weight;
+      this.mass[end/4]=this.mass[i/4];
+      b[end]=vx;b[end+1]=vy;b[end+2]=vz;b[end+3]=age;
+      end+=4;
+    }
+    this.count=end/4;
+    if(++this.tick%4===0 && this.returns.size) this.reintegrate(inv);
+  }
+  reconstruct() {
+    // Compact radial kernels turn overlapping parcels into one interface.
+    // A coarse distance bound lets rays skip empty air safely.
+    const d=FINE,f=this.field,b=this.proximity,s=this.sheet;
+    f.fill(0);b.fill(96);
+    for(let i=0;i<4*this.count;i+=4) {
+      const age=this.motion[i+3];
+      const weight=77*s[i+3]*clamp((.48-age)/.31,0,1);
+      if(weight<2) continue;
+      const x=(s[i]+1)*d*.5-.5,y=(s[i+1]+1)*d*.5-.5,z=(s[i+2]+1)*d*.5-.5;
+      const ix=Math.floor(x),iy=Math.floor(y),iz=Math.floor(z);
+      b[Math.floor((s[i]+1)*BINS*.5)+BINS*Math.floor((s[i+1]+1)*BINS*.5)+BINS*BINS*Math.floor((s[i+2]+1)*BINS*.5)]=0;
+      for(let k=Math.max(0,iz-2);k<=Math.min(d-1,iz+3);++k)
+        for(let j=Math.max(0,iy-2);j<=Math.min(d-1,iy+3);++j) {
+          const r=(k-z)**2+(j-y)**2;
+          if(r>=6.25) continue;
+          let p=(k*d+j)*d;
+          for(let h=Math.max(0,ix-2);h<=Math.min(d-1,ix+3);++h) {
+            const g=1-.16*(r+(h-x)**2);
+            if(g>0) f[p+h]+=weight*g*g*(1-f[p+h]/255);
+          }
+        }
+    }
+    for(const stride of [1,BINS,BINS*BINS]) {
+      for(let i=stride;i<b.length;++i) b[i]=Math.min(b[i],b[i-stride]+1);
+      for(let i=b.length-stride-1;i>=0;--i) b[i]=Math.min(b[i],b[i+stride]+1);
+    }
+  }
+  step(dt,oldOrientation) {
+    const inv=inverse(tank.q);
+    // New drops inherit the position of a sheet at the end of this step.
+    const drops=this.drops,previousCount=drops.length;
+    this.advanceSheet(dt,inv,oldOrientation);
+    this.recover(dt,inv);
+    const mirror=x=>2*clamp(x,-1,1)-x;
+    for(let i=previousCount-1;i>=0;--i) {
+      const d=drops[i];
+      d.age+=dt;
+      {
+        const g=.5*dt*GRAVITY/METRES;
+        d.v[1]-=g;
+        d.p=turn(inv,add(turn(oldOrientation,d.p),mul(d.v,dt)));
+        d.v[1]-=g;
+        for(let k=0;k<3;++k) {
+          if(Math.abs(d.p[k])<1-d.size) continue;
+          d.p[k]=Math.sign(d.p[k])*(1-d.size);
+          const localV=turn(inv,d.v),wallSpeed=cross(tank.omega,d.p)[k];
+          if((localV[k]-wallSpeed)*d.p[k]>0) {
+            localV[k]=wallSpeed-.25*(localV[k]-wallSpeed);
+            d.v=turn(tank.q,localV);
+          }
+        }
+      }
+      const world=turn(tank.q,d.p);
+      const gap=surfaceGap(d.p);
+      const landed=gap<-.008 && d.age>.046;
+      if(landed) {
+        // The surface may be lifting into the falling drop. Use their
+        // relative speed for both the entry ripple and the air pocket.
+        const speed=clamp((d.gap-gap)/dt,0,4.5);
+        if(speed>.74 && d.size>1.7*MM) {
+          sound.drop(d.p,d.size*METRES,speed*METRES);
+          water.disturb(mirror(world[0]),mirror(world[2]),.015,Math.min(4*MM,d.size*speed));
+        }
+      }
+      d.gap=gap;
+      if(d.age>1.48 || landed) {
+        drops[i]=drops[drops.length-1];
+        drops.pop();
+      }
+    }
+  }
+  prepare() {
+    let i=0;
+    for(const d of this.drops) {
+      this.points[i++]=d.p[0];this.points[i++]=d.p[1];this.points[i++]=d.p[2];
+      this.points[i++]=d.size*Math.min(1,(1.48-d.age)*4);
+    }
+  }
+}
+const spray=new Spray();
+
+const preamble = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+precision highp sampler3D;
+const float GRID = ${N}.0;
+const float CELLS = ${G}.0;
+const float LIGHT_SIZE = 1536.0;
+const float EXTENT = 3.6;
+const float ETA = 1.333;
+const vec3 SUN = normalize(vec3(-.54,.91,-.44));
+const vec3 UP = vec3(0.,1.,0.);
+uniform vec3 eye, right, above, forward;
+uniform vec2 projection;
+uniform mat3 box;
+uniform float offset, depth, time, breeze, floorY, guide;
+uniform sampler2D waves, lightMap, grain;
+uniform sampler3D volume, aeration, fineWater, proximity;
+uniform bool hasAir, hasFine;
+uniform vec2 viewport;
+vec4 project(vec3 pos) {
+  vec3 delta=pos-eye;
+  float z=dot(forward,delta);
+  vec2 uv=vec2(dot(delta,right),dot(delta,above))*projection;
+  return vec4(uv.x,uv.y+z*offset,z*1.002002-.1001001,z);
+}
+vec2 fold(vec2 p) { return clamp(p,-1.,1.)*2.-p; }
+vec2 flip(vec2 p) { return 1.-2.*step(vec2(1.),abs(p)); }
+vec2 coords(vec2 p) { return .5 + (.5*GRID/(GRID+1.))*fold(p); }
+vec4 field(vec2 p) { return textureLod(waves,coords(p),0.); }
+vec3 normalOf(vec2 slope) { return normalize(vec3(-slope.x,1.,-slope.y)); }
+float sat(float v) { return clamp(v,0.,1.); }
+vec2 airAt(vec3 p) {
+  return textureLod(aeration,.5+p*(.5*${AIR_GRID}.0/${AIR_SIDE}.0),0.).rg;
+}
+
+// The texture holds a level set and its spatial gradient. Fine waves travel
+// in the horizontal plane, even when the liquid crosses a corner of the tank.
+vec4 body(vec3 p) {
+  vec3 q=clamp(p,vec3(-1.+1./CELLS),vec3(1.-1./CELLS));
+  vec4 f=textureLod(volume,.5+q*(.5*CELLS/(CELLS+2.)),0.);
+  f.r+=dot(f.gba,p-q);
+  return f;
+}
+// The second projection supplies ripples on falling sheets and curled crests.
+vec2 crossWave(vec3 v) { return vec2(.8*v.x-.6*v.z,v.y); }
+float bulkDistance(vec3 p) {
+  vec4 f=body(p);
+  if(abs(f.x)<.32) {
+    vec3 normal=box*f.gba, world=box*p;
+    float w=smoothstep(.0,.86,normal.y);
+    f.x-=field(world.xz).r*w;
+    if(w<1.) f.x-=.49*(1.-w)*field(crossWave(world)).r;
+  }
+  return f.x;
+}
+float fineDensity(vec3 p) {
+  return textureLod(fineWater,.5+.5*p,0.).r;
+}
+// A smooth union in tank space. Ray intersections and exit normals now
+// include raised crests, collapsing cavities and falling water alike.
+float distanceToWater(vec3 p) {
+  float d=bulkDistance(p);
+  if(!hasFine || d<-.048) return d;
+  float field=fineDensity(p);
+  float jet=(.33-field)*.046;
+  float h=max(.0,.025-abs(d-jet));
+  float merged=min(d,jet)-h*h*10.;
+  return mix(d,merged,smoothstep(.0,.072,field));
+}
+vec3 surfaceNormal(vec3 p,vec3 n) {
+  if(hasFine && fineDensity(p)>.002) {
+    vec2 e=vec2(1.45/${FINE}.0,0.);
+    vec3 grad=vec3(fineDensity(p-e.xyy)-fineDensity(p+e.xyy),
+                   fineDensity(p-e.yxy)-fineDensity(p+e.yxy),
+                   fineDensity(p-e.yyx)-fineDensity(p+e.yyx));
+    float jet=(.33-fineDensity(p))*.046;
+    float t=sat(.5+(bulkDistance(p)-jet)*20.);
+    n=mix(n,box*grad*(.023/e.x),t);
+  }
+  return normalize(n+vec3(0.,.0001,0.));
+}
+vec3 safeInv(vec3 d) {
+  return (2.*step(vec3(0.),d)-1.)/max(abs(d),vec3(.000001));
+}
+vec2 bounds(vec3 ro,vec3 rd) {
+  vec3 inv=safeInv(rd);
+  vec3 a=-ro*inv, b=abs(inv);
+  vec3 lo=a-b,hi=a+b;
+  return vec2(max(max(lo.x,lo.y),lo.z),min(min(hi.x,hi.y),hi.z));
+}
+vec3 wallNormal(vec3 p) {
+  vec3 a=abs(p);
+  if(a.x>a.y && a.x>a.z) return vec3(sign(p.x),0.,0.);
+  if(a.y>a.z) return vec3(0.,sign(p.y),0.);
+  return vec3(0.,0.,sign(p.z));
+}
+// Ray marching is bounded by the six exact clipping planes of the container.
+float enterWater(vec3 o,vec3 d,out bool wall) {
+  vec2 t=bounds(o,d);
+  wall=false;
+  if(t.x>=t.y || t.y<.0) return -1.;
+  float s=max(0.,t.x);
+  float val=distanceToWater(o+d*s);
+  if(val<=.0001) {wall=true;return s;}
+  // Cover even a diagonal through a dense breaking front at the minimum
+  // step size. Most rays exit after only a few empty-space skips.
+  for(int i=0;i<448;++i) {
+    float k=max(.008,min(.42,val*.77));
+    if(hasFine) {
+      float cells=textureLod(proximity,.5+.5*(o+d*s),0.).r*255.;
+      float safe=(cells-1.65)*(1.1547/${BINS}.0);
+      k=min(k,max(.009,safe));
+    }
+    if(s+k>t.y) k=t.y-s;
+    float f=distanceToWater(o+d*(s+k));
+    if(f<.00015) {
+      return s+k*sat(val/(val-f+.000001));
+    }
+    s+=k;
+    if(s>=t.y-.00002) break;
+    val=f;
+  }
+  return -1.;
+}
+`;
+
+// Light rays sample the same geometry as the camera. Each transmitted bundle
+// contributes its flux to the floor. Overlapping folds form caustic lines.
+const lightVertex = `
+out vec2 source;
+out float strength;
+void main(){
+  int width=int(GRID)+1;
+  source=(vec2(gl_VertexID%width,gl_VertexID/width)*(2./GRID)-1.)*2.17;
+  vec3 start=vec3(source.x,0.,source.y)+4.*SUN;
+  vec3 ro=transpose(box)*start, rd=transpose(box)*(-SUN);
+  bool wall;
+  float t=enterWater(ro,rd,wall);
+  vec3 p=ro+rd*max(0.,t);
+  vec4 f=body(p);
+  vec3 point=box*p;
+  vec2 uv=point.xz;
+  vec2 e=vec2(3.4/GRID,0.);
+  vec2 s=field(uv).gb*4.;
+  s+=2.*(field(uv+e).gb+field(uv-e).gb+field(uv+e.yx).gb+field(uv-e.yx).gb);
+  s+=field(uv+e.xx).gb+field(uv-e.xx).gb+field(uv+vec2(e.x,-e.x)).gb+field(uv+vec2(-e.x,e.x)).gb;
+  vec3 n=box*f.gba;
+  n=wall ? box*wallNormal(p) : surfaceNormal(p,n-vec3(s.x,0.,s.y)*smoothstep(0.,.86,n.y)/16.);
+  vec3 ray=refract(-SUN,n,1./ETA);
+  vec2 target=point.xz-ray.xz*(point.y-floorY)/min(-.16,ray.y);
+  vec2 original=source+SUN.xz*floorY/SUN.y;
+  strength=t<0. ? 0. : wall ? .18 : .95;
+  if(hasAir && !wall && t>=0.) {
+    vec2 density=airAt(p-f.r*f.gba);
+    strength*=1.-.73*sat(density.x+.47*density.y);
+  }
+  if(t<0.) target=original;
+  gl_Position=vec4(target/EXTENT,0.,1.);
+}
+`;
+const lightFragment = `
+in vec2 source;
+in float strength;
+out vec4 flux;
+void main() {
+  vec2 a=dFdx(source)*(.5*LIGHT_SIZE/EXTENT), b=dFdy(source)*(.5*LIGHT_SIZE/EXTENT);
+  float energy=abs(a.x*b.y-a.y*b.x);
+  flux=vec4(min(energy,9.)*strength/16.,0.,0.,0.);
+}
+`;
+const screenVertex = `
+out vec3 look;
+out vec2 screen;
+void main() {
+  vec2 p=vec2(gl_VertexID==1 ? 3. : -1.,gl_VertexID==2 ? 3. : -1.);
+  vec2 q=(p-vec2(0.,offset))/projection;
+  look=forward+right*q.x+above*q.y;
+  screen=p;
+  gl_Position=vec4(p,1.,1.);
+}
+`;
+const shadowFragment = `
+in vec2 screen;
+out vec4 mask;
+void main(){
+  vec3 p=vec3(screen.x*EXTENT,floorY,screen.y*EXTENT);
+  vec3 ro=transpose(box)*p;
+  bool wall;
+  float vertical=enterWater(ro,transpose(box)*UP,wall);
+  float light=enterWater(ro,transpose(box)*SUN,wall);
+  float contact=vertical>=0. ? exp(-vertical*3.) : 0.;
+  mask=vec4(0.,light>=0. ? 1. : 0.,contact,vertical>=0. ? 1. : 0.);
+}
+`;
+const cornersVertex=`
+out float visibility;
+void main() {
+  int id=gl_VertexID/6;
+  int axis=(gl_VertexID/2)%3;
+  vec3 p=vec3(float(id&1),float((id>>1)&1),float((id>>2)&1))*2.-1.;
+  if(gl_VertexID%2==1) p[axis]*=.894;
+  vec3 world=box*p;
+  visibility=guide*smoothstep(-.04,.27,distanceToWater(p));
+  gl_Position=project(world);
+}
+`;
+const cornersFragment=`
+in float visibility;
+out vec4 color;
+void main() {
+  color=vec4(.22,.36,.39,visibility);
+}
+`;
+const sprayVertex=`
+layout(location=0) in vec4 drop;
+uniform int submerged;
+out float opacity;
+out float size;
+out float resolution;
+out float film;
+out float depthInWater;
+out vec2 shape;
+void main(){
+  bool bubble=drop.w<0.;
+  bool onTop=bubble && gl_VertexID>=submerged;
+  film=onTop ? 1. : 0.;
+  vec3 center=drop.xyz;
+  if(onTop) {
+    vec3 grad=body(center).gba;
+    center-=distanceToWater(center)*grad/max(.42,dot(grad,grad));
+    center=clamp(center,vec3(-1.),vec3(1.));
+  }
+  vec3 world=box*center;
+  vec3 ray=world-eye;
+  float dist=length(ray);
+  vec3 o=transpose(box)*eye;
+  vec3 d=transpose(box)*(ray/dist);
+  bool wall;
+  float entry=enterWater(o,d,wall);
+  float layer=entry<0. ? 0. : max(0.,dist-entry);
+  float visible=1.;
+  if(bubble && !onTop) visible*=1.-smoothstep(-.002,.006,distanceToWater(center));
+  if(bubble && layer>.0) {
+    vec3 p=o+d*entry;
+    vec4 level=body(p);
+    vec3 n=box*(wall ? wallNormal(p) : normalize(level.gba+vec3(.0001)));
+    // The apparent depth is compressed when seen through water. Refraction
+    // at grazing angles shifts the center toward the interface.
+    float co=sat(-dot(normalize(ray),n));
+    world+=n*layer*co*(1.-co/sqrt(ETA*ETA-1.+co*co));
+    float cap=airAt(p-level.r*level.gba).r;
+    if(!wall && !onTop) visible*=1.-.73*smoothstep(.18,.88,cap);
+    visible*=mix(.40,1.,smoothstep(.02,.3,co));
+  }
+  gl_Position=project(world);
+  float diameter=abs(drop.w)*projection.y*viewport.y/gl_Position.w;
+  float squash=smoothstep(.0009,.0028,abs(drop.w));
+  shape=vec2(1.,1.-squash*(.23+.05*sin(time*17.+7500.*drop.w)));
+  // Conserve apparent area below one pixel. The raster footprint is
+  // widened for filtering only, without enlarging the physical bubble.
+  gl_PointSize=max(2.,diameter+1.);
+  resolution=diameter;
+  size=drop.w;
+  depthInWater=layer;
+  opacity=bubble ? visible*exp(-layer*1.35) : .94*exp(-layer*40.);
+}
+`;
+const sprayFragment=`
+in float opacity;
+in float size;
+in float resolution;
+in float film;
+in float depthInWater;
+in vec2 shape;
+out vec4 color;
+void main() {
+  vec2 uv=gl_PointCoord*2.-1.;
+  float pixel=length(uv)*max(2.,resolution+1.)*.5;
+  float edge=.5*max(1.,resolution);
+  float aaWeight=1.-smoothstep(edge-.5,edge+.5,pixel);
+  float detail=smoothstep(1.,2.5,resolution);
+  vec3 glint=mix(vec3(.83,.95,1.),vec3(1.),film);
+  if(resolution<=1.) {
+    if(size>0.) glint=mix(vec3(.035,.22,.28),vec3(1.),smoothstep(.61,.84,dot(normalize(eye),UP))*.55+.28);
+    color=vec4(glint,opacity*resolution*resolution*aaWeight);
+    return;
+  }
+  uv*=1.+1./resolution;
+  if(size<0.) {
+    uv/=shape;
+    uv.y+=.06*sin(2.8*uv.x+time*12.+3500.*size)*smoothstep(.001,.0028,-size);
+  }
+  float r=length(uv);
+  if(r>1.+1./resolution) discard;
+  float cover=1.-smoothstep(1.-1./resolution,1.+1./resolution,r);
+  vec3 n=vec3(uv,sqrt(max(0.,1.-r*r)));
+  if(size<0.) {
+    float aa=clamp(fwidth(r)*.7,.035,.38);
+    float rim=smoothstep(.49-aa,.72+aa,r);
+    float mirror=smoothstep(.73-aa,.82+aa,r);
+    float silver=smoothstep(-.73,.44,uv.y-.53*uv.x);
+    vec3 c=mix(vec3(.032,.125,.167),vec3(.90,.98,1.),silver);
+    c=mix(c,vec3(.045,.15,.205),rim*.91);
+    c=mix(c,vec3(.88,.985,1.),mirror);
+    float hilite=dot(n,normalize(vec3(-.37,-.50,.8)));
+    c+=vec3(1.22)*pow(max(0.,hilite),22.);
+    c+=vec3(.42)*smoothstep(.32,.68,uv.y)*rim;
+    c=mix(c,vec3(.19,.71,.79),1.-exp(-.54*depthInWater));
+    c=mix(c,vec3(.96,.992,1.),film*.51);
+    float alpha=mix(aaWeight,(.50+.5*rim)*cover,detail);
+    color=vec4(mix(glint,c,detail),opacity*alpha);
+    return;
+  }
+  vec3 c=mix(vec3(.035,.19,.245),vec3(.74,.96,1.),smoothstep(-.36,.53,uv.y));
+  c+=vec3(1.45)*pow(max(0.,dot(n,normalize(vec3(-.41,-.51,.76)))),32.);
+  c=mix(c,vec3(.94,1.,1.),smoothstep(.68,.96,r));
+  color=vec4(mix(vec3(.27,.55,.63),c,smoothstep(.9,1.85,resolution)),opacity*cover);
+}
+`;
+
+const scene = `
+float hash(vec2 p) {
+  return fract(52.982*fract(dot(p,vec2(.06711056,.00583715))));
+}
+vec3 displayColor(vec3 c) {
+  c=max(vec3(0.),c);
+  vec3 h=max(vec3(0.),c-.66);
+  c=min(c,vec3(.66))+.34*h/(h+.34);
+  return pow(c,vec3(1./2.2)) + (hash(gl_FragCoord.xy)-.5)/255.;
+}
+float noiseAt(vec2 p, float level) { return textureLod(grain,p,level).r-.5; }
+float plaster(vec2 p) {
+  return .065*noiseAt(p*1.41,0.)+.055*noiseAt(p*.42,0.)
+    +.067*noiseAt(p*.078,0.)+.042*noiseAt(p*.018,0.);
+}
+float fluxAt(vec2 p,float blur) { return textureLod(lightMap,p*(.5/EXTENT)+.5,blur).r*16.; }
+vec3 outside(vec2 p) {
+  float v=smoothstep(-3.5,3.5,dot(p,vec2(.32,.72)));
+  vec3 room=mix(vec3(.68,.751,.794),vec3(.92,.923,.884),v);
+  room+=vec3(.07,.045,.021)*smoothstep(.0,3.,-p.x);
+  float r=length(p);
+  if(r<3.55) {
+    vec2 uv=p*(.5/EXTENT)+.5;
+    vec4 a=textureLod(lightMap,uv,3.);
+    vec4 b=textureLod(lightMap,uv,5.6);
+    vec4 c=textureLod(lightMap,uv,6.8);
+    float light=min(4.,.67*fluxAt(p,.85)+a.r*5.28);
+    float shade=.24*a.g+.44*b.g+.32*c.g;
+    float ambient=.26*a.b+.40*b.b+.34*c.b;
+    vec3 filterColor=vec3(.47,.681,.74)+vec3(.093,.107,.113)*light;
+    room*=mix(vec3(1.),filterColor,shade);
+    room*=1.-.40*ambient-.23*exp(-abs(.5-a.b)*7.)*a.a;
+    room+=vec3(.0,.029,.031)*c.b;
+    room*=(1.+plaster(p)*.62);
+  }
+  return mix(room,vec3(.75,.81,.84),smoothstep(3.,13.,r));
+}
+vec3 bed(vec2 p) {
+  float c=.72*fluxAt(p,.64)+.28*fluxAt(p,2.1);
+  vec3 base=vec3(.56,.625,.65)*(1.+plaster(p)*1.32);
+  vec3 light=vec3(.32,.375,.44)+vec3(.48,.47,.435)*min(c,5.);
+  return base*light;
+}
+
+vec3 sky(vec3 d) {
+  float h=d.y;
+  vec3 zenith=vec3(.295,.538,.856);
+  vec3 env=mix(vec3(1.24,1.48,1.71),zenith,smoothstep(.24,.94,h));
+  float band=.135+.075*sin(5.*d.x+2.*d.z)+.04*sin(13.*d.z);
+  env=mix(vec3(.048,.076,.085),env,smoothstep(band-.12,band+.21,h));
+  // Soft patches of light break up the sky reflection.
+  vec2 q=d.xz/(.3+max(0.,h));
+  float cloud=noiseAt(q*.011,0.)+.47*noiseAt(q*.023,0.)+.25*noiseAt(q*.057,0.);
+  env+=smoothstep(-.13,.37,cloud)*vec3(.9,.85,.72)*smoothstep(.14,.45,h);
+  float window=smoothstep(.29,.43,h)*(1.-smoothstep(.7,.83,h));
+  float pan=dot(d.xz,vec2(.81,-.586));
+  env+=vec3(2.3,2.4,2.6)*window*(1.-smoothstep(.20,.45,abs(pan+.11)))*smoothstep(-.03,.19,-d.z);
+  env+=vec3(4.8,4.9,4.8)*smoothstep(.83,.94,d.x)*smoothstep(.15,.31,h);
+  float sun=max(0.,dot(SUN,d));
+  env+=vec3(1.,.956,.84)*(pow(sun,38.)*.93+pow(sun,510.)*11.+pow(sun,4000.)*330.);
+  float glint=max(0.,dot(d,normalize(vec3(-.62,.61,-.82))));
+  env+=vec3(1.,.986,.95)*(pow(glint,640.)*3.1+pow(glint,5200.)*88.);
+  return env;
+}
+`;
+
+const waterFragment=scene+`
+in vec3 look;
+out vec4 color;
+
+// Cubic B-spline interpolation using four bilinear texture samples.
+vec4 smoothField(vec2 p) {
+  vec2 s=(p+1.)*(.5*GRID);
+  vec2 f=fract(s), g=1.-f;
+  vec2 a=g*g*g/6., b=vec2(2./3.)-f*f*(1.-.5*f);
+  vec2 c=vec2(2./3.)-g*g*(1.-.5*g), d=f*f*f/6.;
+  vec2 t=a+b;
+  vec2 lo=(floor(s)+.5-a/t)/(GRID+1.);
+  vec2 hi=(floor(s)+1.5+d/(1.-t))/(GRID+1.);
+  return mix(mix(textureLod(waves,hi,0.), textureLod(waves,vec2(lo.x,hi.y),0.),t.x),
+             mix(textureLod(waves,vec2(hi.x,lo.y),0.), textureLod(waves,lo,0.),t.x), t.y);
+}
+vec2 smallWaves(vec2 p,vec4 h) {
+  // Short gravity-capillary waves modulated by the moving swells.
+  vec2 k=p+vec2(.24,.18)*h.x;
+  vec4 x=vec4(199.,-253.,315.,-404.);
+  vec4 z=vec4(109.,149.,-187.,90.);
+  vec4 r=cos(x*k.x+z*k.y-time*vec4(39.83,47.33,55.61,61.58));
+  vec4 t=sin(x*k.y+z*k.x+time*vec4(40.91,48.12,55.39,62.25)+1.7);
+  vec2 slope=vec2(dot(r,x)+.55*dot(t,z),dot(r,z)+.55*dot(t,x))*.000047;
+  return slope*(.23+.42*sat(2.*h.w))*min(1.5,breeze);
+}
+float fresnel(float ci,float ct,float eta) {
+  float s=(eta*ci-ct)/(eta*ci+ct+.00001);
+  float p=(eta*ct-ci)/(eta*ct+ci+.00001);
+  return .5*(s*s+p*p);
+}
+vec3 absorb(vec3 c,float path) {
+  vec3 transmission=exp(-vec3(3.45,1.055,.863)*path);
+  return c*transmission+vec3(.002,.064,.095)*(1.-transmission);
+}
+vec3 environment(vec3 p,vec3 d) {
+  vec2 q=p.xz+d.xz*max(.0,p.y-floorY)/max(.0001,-d.y);
+  if(d.y<-.12) return outside(q);
+  return mix(outside(q),sky(d),smoothstep(-.12,.1,d.y));
+}
+vec3 waveNormal(vec3 p) {
+  vec3 n=box*body(p).gba;
+  vec2 uv=(box*p).xz;
+  vec4 h=smoothField(fold(uv));
+  vec2 slope=h.gb*flip(uv)+smallWaves(uv,h);
+  float w=smoothstep(0.,.86,n.y);
+  n-=vec3(slope.x,0.,slope.y)*w;
+  if(w<1.) {
+    vec2 q=crossWave(box*p);
+    vec2 ripple=smoothField(fold(q)).gb*flip(q);
+    n-=vec3(.8*ripple.x,ripple.y,-.6*ripple.x)*.49*(1.-w);
+  }
+  return surfaceNormal(p,n);
+}
+// A thin film at the free surface. Its coverage follows actual surfacing
+// bubbles. Individual glints and rims are resolved in the particle pass.
+vec3 floatingFoam(vec3 base,vec3 p,vec3 normal,float gap) {
+  vec4 f=body(p);
+  vec3 q=clamp(p-f.r*f.gba/max(.47,dot(f.gba,f.gba)),vec3(-1.),vec3(1.));
+  float mass=airAt(q).r;
+  float local=airAt(p).r;
+  mass=max(local,mass*(1.-smoothstep(.029,.11,abs(f.r))));
+  if(mass<.018) return base;
+  // Surface coverage is carried by the parcels. Resolve the finer wet
+  // edges as broken clusters of films and glints at the lighting scale.
+  vec2 uv=vec2(dot(q,vec3(1.56,.3,.4)),dot(q,vec3(-.36,.83,1.42)));
+  float grains=noiseAt(uv*.76,0.)+.48*noiseAt(uv*1.72,0.);
+  float ragged=noiseAt(uv*.059,0.)+.61*noiseAt(uv*.13,0.)+.48*noiseAt(uv*.31,0.);
+  float coverage=smoothstep(.057,.83,mass+.59*ragged+.48*grains);
+  coverage*=smoothstep(.012,.165,mass)*(1.-smoothstep(.0,.022,gap));
+  float light=.73+.18*max(0.,dot(normal,SUN))+.11*max(normal.y,0.);
+  vec3 foam=vec3(.91,.98,1.)*light*(1.+.48*grains+.12*ragged);
+  return mix(base,foam,coverage*.94);
+}
+// Integrate scattering by unresolved bubbles along the first refracted ray.
+// Depth is measured along the path inside the water, including side views.
+vec3 plume(vec3 base,vec3 o,vec3 d,float lengthInWater) {
+  float travel=min(lengthInWater,1.7);
+  float density=0., weightedDepth=0.;
+  float ds=travel/32.;
+  for(int i=0;i<32;++i) {
+    float l=(float(i)+.5)*ds;
+    vec3 p=o+d*l;
+    vec2 a=airAt(p);
+    float haze=a.g+.06*a.r;
+    float tau=haze*(1.-.27*l);
+    density+=tau;
+    weightedDepth+=tau*l;
+  }
+  float alpha=1.-exp(-density*ds*17.);
+  float depth=weightedDepth/(density+.0001);
+  vec3 cloud=absorb(vec3(.71,.945,1.01),depth*.86);
+  return mix(base,cloud,alpha*.70);
+}
+// A ray emerging from the far side of a thin crown can enter the pool
+// again. Resolve the intervening air gap before shading the deeper water.
+vec3 beyondCrest(vec3 p,vec3 ray,vec3 background) {
+  vec3 d=transpose(box)*ray;
+  float end=bounds(p,d).y, travel=.012;
+  for(int i=0;i<18;++i) {
+    if(travel>=end) break;
+    vec3 q=p+travel*d;
+    float gap=bulkDistance(q);
+    if(gap<.002) {
+      vec3 n=waveNormal(q);
+      float cosine=-dot(ray,n);
+      if(cosine<.01) break;
+      vec3 T=refract(ray,n,1./ETA);
+      float path=max(.0,bounds(q,transpose(box)*T).y);
+      vec3 base=box*q+path*T;
+      vec3 transmitted=mix(environment(base,T),bed(base.xz),exp(-max(0.,base.y-floorY)*5.));
+      float f=fresnel(cosine,-dot(n,T),1./ETA);
+      return mix(absorb(transmitted,path),sky(reflect(ray,n)),f);
+    }
+    travel+=clamp(.84*gap,.012,.29);
+  }
+  return background;
+}
+// Intersect both the water/air interface and the precise moving walls from
+// the inside. Total internal reflection may send a ray back across the tank.
+vec3 throughWater(vec3 point,vec3 ray,out float firstLength) {
+  firstLength=0.;
+  float path=0.;
+  vec3 sum=vec3(0.);
+  float weight=1.;
+  for(int bounce=0;bounce<5;++bounce) {
+    vec3 o=transpose(box)*point, d=transpose(box)*ray;
+    float t=max(0.,bounds(o,d).y);
+    bool solid=true;
+    float s=min(hasFine ? .004 : .011,t);
+    float previous=0.,inside=0.;
+    for(int i=0;i<32;++i) {
+      float f=-distanceToWater(o+s*d);
+      if(f<-.0001) {
+        t=previous>0. ? mix(previous,s,sat(inside/(inside-f))) : s;
+        solid=false;
+        break;
+      }
+      if(s>=t) break;
+      previous=s;inside=f;
+      s=min(t,s+clamp(.85*f,hasFine ? .009 : .022,.56));
+    }
+    if(bounce==0) firstLength=t;
+    path+=t;
+    point+=t*ray;
+    vec3 p=o+t*d;
+    vec3 n=solid ? box*wallNormal(p) : waveNormal(p);
+    float ci=dot(n,ray);
+    if(ci<.01) n=normalize(n+ray*(.01-ci));
+    // As the bottom lifts, diffuse light from the pool floor gives way
+    // gradually to internal reflection from the exposed water boundary.
+    if(solid && n.y<-.76 && point.y-floorY<.66) {
+      float contact=exp(-max(0.,point.y-floorY)*7.8)*smoothstep(.76,.999,-n.y);
+      sum+=weight*contact*absorb(bed(point.xz),path);
+      weight*=1.-contact;
+      if(weight<.015) return sum;
+    }
+    vec3 exitRay=refract(ray,-n,ETA);
+    if(dot(exitRay,exitRay)>.05) {
+      float f=fresnel(max(.01,dot(n,ray)),dot(n,exitRay),ETA);
+      vec3 back=environment(point,exitRay);
+      if(n.y<-.65 && exitRay.y<-.05) {
+        float groundDist=(floorY-point.y)/exitRay.y;
+        back=mix(back,bed(point.xz+exitRay.xz*groundDist),exp(-groundDist*3.2));
+      }
+      if(bounce==0 && !solid && t<.27 && exitRay.y<-.025)
+        back=beyondCrest(p,exitRay,back);
+      sum+=weight*(1.-f)*absorb(back,path);
+      weight*=f;
+      if(weight<.027) return sum;
+    }
+    ray=reflect(ray,n);
+    point+=ray*.004;
+  }
+  return sum+weight*absorb(vec3(.055,.29,.385),path+.26);
+}
+void main() {
+  vec3 I=normalize(look);
+  vec3 o=transpose(box)*eye,d=transpose(box)*I;
+  bool wall;
+  float hit=enterWater(o,d,wall);
+  vec3 c;
+  if(hit<0.) {
+    vec2 p=eye.xz+I.xz*(floorY-eye.y)/min(-.00001,I.y);
+    c=outside(p);
+    vec2 uv=gl_FragCoord.xy/viewport-.5;
+    c*=1.-.17*dot(uv,uv);
+  } else {
+    vec3 p=o+d*hit;
+    vec3 point=box*p;
+    vec3 n=wall ? box*wallNormal(p) : waveNormal(p);
+    float ci=-dot(I,n);
+    if(ci<.002) {
+      n=normalize(n+I*(ci-.002));
+      ci=-dot(I,n);
+    }
+    vec3 T=refract(I,n,1./ETA);
+    vec3 R=reflect(I,n);
+    float f=fresnel(ci,-dot(n,T),1./ETA);
+    vec3 reflected=wall ? environment(point,R) : sky(R);
+    float thickness;
+    vec3 through=throughWater(point,T,thickness);
+    if(hasAir) through=plume(through,p,transpose(box)*T,thickness);
+    c=mix(through,reflected,f);
+    if(wall) {
+      float gap=-distanceToWater(p);
+      vec2 beam=-SUN.xz/sqrt(ETA*ETA-dot(SUN.xz,SUN.xz));
+      vec2 base=point.xz+(point.y-floorY)*beam;
+      vec2 gradient=T.xz+T.y*beam;
+      float light=fluxAt(base,1.65)+fluxAt(base+.05*gradient,2.);
+      light+=.72*fluxAt(base+.13*gradient,2.6)+.52*fluxAt(base+.23*gradient,3.);
+      float scatter=(1.-exp(-gap*18.))*exp(-.78*gap);
+      c+=vec3(.003,.016,.015)*light*scatter;
+      c+=vec3(.004,.048,.053)*exp(-gap*3.8);
+      c*=1.-.36*exp(-(point.y-floorY)*79.);
+      c+=vec3(.55,.84,.92)*.16*exp(-abs(gap-.004)*290.);
+    } else {
+      vec3 side=abs(p);
+      c+=vec3(.05,.07,.081)*exp(-abs(1.-max(max(side.x,side.y),side.z))*255.);
+    }
+    if(hasAir) {
+      float gap=wall ? -distanceToWater(p) : 0.;
+      if(gap<.022) c=floatingFoam(c,p,n,gap);
+    }
+  }
+  color=vec4(displayColor(c),1.);
+}
+`;
+
+const water=new Water();
+const view={
+  reset() {
+    this.az=.64; this.el=.46; this.zoom=1;
+    this.turn=0;this.tilt=0;
+  },
+  update() {
+    const w=canvas.clientWidth, h=canvas.clientHeight;
+    const room=h-Math.min(h*.18,h<=500 ? 65 : 102);
+    const distance=7.1/this.zoom;
+    const az=this.az,el=this.el;
+    const x=Math.sin(az),z=Math.cos(az),c=Math.cos(el),s=Math.sin(el);
+    this.eye=[distance*x*c,distance*s-.045,distance*z*c];
+    this.forward=[-x*c,-s,-z*c];
+    this.above=[-x*s,c,-z*s];
+    this.right=[z,0,-x];
+    this.focal=7.1*Math.min(.963*w/3.55,room*.96/3.43);
+    this.projection=[2*this.focal/w,2*this.focal/h];
+    this.offset=(h-room)/h;
+  },
+  hit(x,y) {
+    const a=(x-canvas.clientWidth*.5)/this.focal;
+    const b=(canvas.clientHeight*(1-this.offset)*.5-y)/this.focal;
+    const d=add(this.forward,add(mul(this.right,a),mul(this.above,b)));
+    const inv=inverse(tank.q);
+    const o=turn(inv,this.eye), r=turn(inv,d);
+    let start=0,end=20;
+    for(let j=0;j<3;++j) {
+      const lo=(-1-o[j])/(r[j]||1e-9), hi=(1-o[j])/(r[j]||1e-9);
+      start=Math.max(start,Math.min(lo,hi));
+      end=Math.min(end,Math.max(lo,hi));
+    }
+    if(start>=end) return null;
+    const mirror=x=>2*clamp(x,-1,1)-x;
+    for(let i=0;i<=220;++i) {
+      const t=start+(end-start)*i/220;
+      const [x,y,z]=add(o,mul(r,t)).map(v=>clamp((v+1)/DX+.5,1,G-.00001));
+      const k=Math.floor(x)+S*Math.floor(y)+Z*Math.floor(z);
+      const p=add(this.eye,mul(d,t)), u=mirror(p[0]),v=mirror(p[2]);
+      const phi=trilerp(tank.phi,k,x%1,y%1,z%1)*DX;
+      // A crossing after entering the tank is an exposed water surface,
+      // even in the trough of a previous splash. A first hit at the
+      // clipping plane is the side of the liquid behind a wall.
+      if(phi<=water.sample(u,v)-water.depth) return [u,v,p,i>0];
+    }
+    return null;
+  }
+};
+view.reset();
+
+function program(vertex,fragment) {
+  const id=gl.createProgram();
+  for (const [type,src] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]) {
+    const shader=gl.createShader(type);
+    gl.shaderSource(shader,preamble+src);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(id,shader);
+    gl.deleteShader(shader);
+  }
+  gl.linkProgram(id);
+  if(!gl.getProgramParameter(id,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(id));
+  const uniforms={};
+  gl.useProgram(id);
+  for (let i=0;i<gl.getProgramParameter(id,gl.ACTIVE_UNIFORMS);++i) {
+    const {name}=gl.getActiveUniform(id,i);
+    uniforms[name]=gl.getUniformLocation(id,name);
+  }
+  for (const [name,unit] of Object.entries({waves:0,lightMap:1,grain:2,volume:3,aeration:4,fineWater:5,proximity:6})) {
+    if(uniforms[name]) gl.uniform1i(uniforms[name],unit);
+  }
+  return function use() {
+    const u=uniforms;
+    gl.useProgram(id);
+    for (const key of ['eye','forward','above','right']) {
+      if(u[key]) gl.uniform3fv(u[key],view[key]);
+    }
+    if(u.offset) gl.uniform1f(u.offset,view.offset);
+    if(u.projection) gl.uniform2fv(u.projection,view.projection);
+    if(u.viewport) gl.uniform2f(u.viewport,canvas.width,canvas.height);
+    if(u.time) gl.uniform1f(u.time,water.time);
+    if(u.depth) gl.uniform1f(u.depth,water.depth);
+    if(u.breeze) gl.uniform1f(u.breeze,water.wind);
+    if(u.hasAir) gl.uniform1i(u.hasAir,air.count+foam.parcels.length>0 ? 1:0);
+    if(u.hasFine) gl.uniform1i(u.hasFine,spray.count>0 ? 1:0);
+
+    const M=matrix(tank.q);
+    if(u.box) gl.uniformMatrix3fv(u.box,false,M);
+    if(u.floorY) gl.uniform1f(u.floorY,-Math.abs(M[1])-Math.abs(M[4])-Math.abs(M[7]));
+    if(u.guide) gl.uniform1f(u.guide,gesture && gesture.mode==='box' ? .62 : .26);
+    return u;
+  };
+}
+
+const LIGHT_SIZE=1536, topCount=N*N*6;
+function renderer() {
+  const liquid=program(screenVertex,waterFragment);
+  const caustics=program(lightVertex,lightFragment);
+  const shadows=program(screenVertex,shadowFragment);
+  const corners=program(cornersVertex,cornersFragment);
+  const particles=program(sprayVertex,sprayFragment);
+  const particleBuffer=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,particleBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER,spray.points.byteLength+air.points.byteLength,gl.DYNAMIC_DRAW);
+  gl.vertexAttribPointer(0,4,gl.FLOAT,false,0,0);
+  const indices=new Uint32Array(topCount);
+  let i=0;
+  for(let z=0;z<N;++z) for(let x=0;x<N;++x) {
+    const a=z*WIDTH+x,b=a+WIDTH;
+    indices[i++]=a;indices[i++]=b;indices[i++]=a+1;
+    indices[i++]=a+1;indices[i++]=b;indices[i++]=b+1;
+  }
+  const indexBuffer=gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indexBuffer);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indices,gl.STATIC_DRAW);
+  function texture(unit, size, format, type, pixels, wrap, mips) {
+    const tex=gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0+unit);
+    gl.bindTexture(gl.TEXTURE_2D,tex);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wrap);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wrap);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,mips?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);
+    gl.texImage2D(gl.TEXTURE_2D,0,format,size,size,0,format===gl.R8 ? gl.RED : gl.RGBA,type,pixels);
+    if(mips) gl.generateMipmap(gl.TEXTURE_2D);
+    return tex;
+  }
+  texture(0,WIDTH,gl.RGBA16F,gl.FLOAT,null,gl.CLAMP_TO_EDGE,false);
+  const lightTex=texture(1,LIGHT_SIZE,gl.RGBA8,gl.UNSIGNED_BYTE,null,gl.CLAMP_TO_EDGE,true);
+  const grain=new Uint8Array(256*256);
+  let seed=1253;
+  for(let i=0; i<grain.length; ++i) {
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    grain[i]=seed>>>24;
+  }
+  texture(2,256,gl.R8,gl.UNSIGNED_BYTE,grain,gl.REPEAT,true);
+
+  const lightFbo=gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER,lightFbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,lightTex,0);
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) throw Error('Could not allocate the lighting buffer');
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  gl.clearColor(0,0,0,0);
+
+  function texture3D(unit,n,format,channels,type) {
+    gl.activeTexture(gl.TEXTURE0+unit);
+    gl.bindTexture(gl.TEXTURE_3D,gl.createTexture());
+    gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T,gl.TEXTURE_WRAP_R])
+      gl.texParameteri(gl.TEXTURE_3D,axis,gl.CLAMP_TO_EDGE);
+    gl.texImage3D(gl.TEXTURE_3D,0,format,n,n,n,0,channels,type,null);
+  }
+  texture3D(3,S,gl.RGBA16F,gl.RGBA,gl.FLOAT);
+  texture3D(4,AIR_SIDE,gl.RG8,gl.RG,gl.UNSIGNED_BYTE);
+
+  texture3D(5,FINE,gl.R8,gl.RED,gl.UNSIGNED_BYTE);
+  texture3D(6,BINS,gl.R8,gl.RED,gl.UNSIGNED_BYTE);
+  return function render(changed) {
+    if(changed) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,WIDTH,WIDTH,gl.RGBA,gl.FLOAT,water.surface);
+      gl.activeTexture(gl.TEXTURE3);
+      gl.texSubImage3D(gl.TEXTURE_3D,0,0,0,0,S,S,S,gl.RGBA,gl.FLOAT,tank.prepare());
+      if(spray.count) {
+        spray.reconstruct();
+        gl.activeTexture(gl.TEXTURE5);
+        gl.texSubImage3D(gl.TEXTURE_3D,0,0,0,0,FINE,FINE,FINE,gl.RED,gl.UNSIGNED_BYTE,spray.field);
+        gl.activeTexture(gl.TEXTURE6);
+        gl.texSubImage3D(gl.TEXTURE_3D,0,0,0,0,BINS,BINS,BINS,gl.RED,gl.UNSIGNED_BYTE,spray.proximity);
+      }
+      if(air.count || foam.parcels.length) {
+        air.prepare();
+        gl.activeTexture(gl.TEXTURE4);
+        gl.texSubImage3D(gl.TEXTURE_3D,0,0,0,0,AIR_SIDE,AIR_SIDE,AIR_SIDE,gl.RG,gl.UNSIGNED_BYTE,air.density);
+      } else air.beads=0;
+      gl.bindFramebuffer(gl.FRAMEBUFFER,lightFbo);
+      gl.viewport(0,0,LIGHT_SIZE,LIGHT_SIZE);
+      gl.disable(gl.BLEND);
+      shadows();
+      gl.drawArrays(gl.TRIANGLES,0,3);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE,gl.ONE);
+      caustics();
+      gl.drawElements(gl.TRIANGLES,topCount,gl.UNSIGNED_INT,0);
+      gl.disable(gl.BLEND);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.generateMipmap(gl.TEXTURE_2D);
+    }
+    gl.viewport(0,0,canvas.width,canvas.height);
+    liquid();
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+    if(spray.drops.length || air.count) {
+      const u=particles();
+      gl.uniform1i(u.submerged,air.beads);
+      gl.bindBuffer(gl.ARRAY_BUFFER,particleBuffer);
+      gl.vertexAttribPointer(0,4,gl.FLOAT,false,0,0);
+      gl.enableVertexAttribArray(0);
+      if(air.count) gl.bufferSubData(gl.ARRAY_BUFFER,0,air.points,0,air.count*4);
+      if(spray.drops.length) {
+        spray.prepare();
+        gl.bufferSubData(gl.ARRAY_BUFFER,air.count*16,spray.points,0,spray.drops.length*4);
+      }
+      gl.drawArrays(gl.POINTS,0,spray.drops.length+air.count);
+      gl.disableVertexAttribArray(0);
+    }
+    corners();
+    gl.drawArrays(gl.LINES,0,48);
+    gl.disable(gl.BLEND);
+  };
+}
+
+let paused=false, invalid=true, changed=true, render, lastFrame;
+const pointers=new Map();
+let gesture=null, accumulator=0;
+function resize() {
+  const w=canvas.clientWidth, h=canvas.clientHeight;
+  const scale=Math.min(devicePixelRatio||1,2.5,Math.sqrt(4150000/(w*h)));
+  canvas.width=Math.max(1,Math.round(w*scale));
+  canvas.height=Math.max(1,Math.round(h*scale));
+  invalid=true;
+}
+function pause(value) {
+  paused=value;
+  sound.gate();
+  byId('playIcon').setAttribute('d',value?'M6 3.9Q6 2.1 7.6 3L21 11.2Q22.1 12 21 12.8L7.6 21Q6 21.9 6 20Z':'M5 4h5v16H5zM14 4h5v16h-5z');
+  byId('play').title=(value?'Play':'Pause')+' (Space)';
+  byId('play').setAttribute('aria-label',value?'Play':'Pause');
+}
+function adjust(input) {
+  const pct=(input.value-input.min)/(input.max-input.min)*100;
+  input.style.setProperty('--p',pct+'%');
+  const value=Number(input.value);
+  let label=value+'%';
+  if(input.id==='depth') label+=' · '+((2*METRES)**3*value/100).toFixed(2)+' m³';
+  if(input.id==='push') label=value.toFixed(2)+' m/s';
+  if(input.id==='damping') label=value.toFixed(2)+'×';
+  input.setAttribute('aria-valuetext',label);
+  input.previousElementSibling.value=label;
+}
+for(const input of document.querySelectorAll('input')) {
+  adjust(input);
+  input.addEventListener('input',()=>{
+    adjust(input);
+    if(input.id==='depth') {
+      water.update(0);
+      tank.fill=depthSetting();
+      tank.moveSurface(0);
+      air.refit();
+      spray.reset();
+      changed=true;
+    }
+  });
+}
+function settings(open) {
+  byId('settings').hidden=!open;
+  byId('tune').setAttribute('aria-expanded',String(open));
+}
+function reset() {
+  sound.clear();
+  for(const input of document.querySelectorAll('input')) {
+    input.value=input.defaultValue;
+    adjust(input);
+  }
+  water.reset();
+  tank.reset();
+  spray.reset();
+  air.reset();
+  accumulator=0;
+  view.reset();
+  pause(false);
+  changed=true;
+}
+function shoot() {
+  tank.surge([Math.sin(view.az+.30),0,Math.cos(view.az+.30)]);
+  pause(false);
+}
+function zoom(factor) {
+  view.zoom=clamp(view.zoom*factor,.60,2.45);
+  invalid=true;
+}
+function orbit(dx,dy) {
+  view.az+=dx;
+  view.el=clamp(view.el+dy,.025,PI/2-.0001);
+  invalid=true;
+}
+async function full() {
+  if(!document.fullscreenEnabled) return;
+  try {
+    if(document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch { /* The embedding browser may disallow full screen. */ }
+}
+function toggleSound() {
+  sound.muted=!sound.muted;
+  if(!sound.muted) sound.start();
+  sound.gate();
+  const button=byId('audio'),action=sound.muted?'Unmute water':'Mute water';
+  button.title=action+' (M)';
+  button.setAttribute('aria-label',action);
+  button.setAttribute('aria-pressed',String(sound.muted));
+  byId('speaker').setAttribute('d',sound.muted?'M16 9l6 6m-6 0 6-6':'M15.5 9a4.5 4.5 0 0 1 0 6M18.5 6a8.6 8.6 0 0 1 0 12');
+}
+// Local audio is unlocked by the first deliberate gesture, never on load.
+for(const event of ['pointerdown','keydown']) window.addEventListener(event,e=>{
+  if(!e.ctrlKey && !e.altKey && !e.metaKey) sound.start();
+},{capture:true});
+byId('audio').onclick=toggleSound;
+byId('play').onclick=()=>pause(!paused);
+byId('surge').onclick=shoot;
+byId('reset').onclick=reset;
+byId('tune').onclick=()=>settings(byId('settings').hidden);
+byId('full').onclick=full;
+byId('full').hidden=!document.fullscreenEnabled;
+document.addEventListener('fullscreenchange',()=>{
+  const on=!!document.fullscreenElement;
+  byId('fullIcon').setAttribute('d',on ? 'M4 8h4V4m12 4h-4V4M4 16h4v4m12-4h-4v4':'M8 4H4v4m12-4h4v4M4 16v4h4m8 0h4v-4');
+  byId('full').title=(on?'Exit full screen':'Full screen')+' (F)';
+  byId('full').setAttribute('aria-label',on?'Exit full screen':'Full screen');
+});
+function splash(x,y,dragging) {
+  const p=view.hit(x,y);
+  if(!p) return;
+  pause(false);
+  sound.axis=turn(inverse(tank.q),view.right);
+  water.disturb(p[0],p[1],dragging ? .039 : .056,dragging ? .017 : .067);
+  air.disturb(p[2],dragging);
+  if(!dragging && p[3]) spray.splash(p[2]);
+}
+function span() {
+  const [a,b]=pointers.values();
+  return Math.max(1,Math.hypot(a[0]-b[0],a[1]-b[1]));
+}
+canvas.addEventListener('pointerdown',e=>{
+  if(e.button!==0 && e.button!==2) return;
+  settings(false);
+  canvas.setPointerCapture(e.pointerId);
+  const x=e.clientX,y=e.clientY;
+  pointers.set(e.pointerId,[x,y]);
+  view.turn=view.tilt=0;
+  if(pointers.size>1) {
+    gesture={pinch:span(),moved:true,mode:"orbit"};
+    return;
+  }
+
+  const mode=e.button===2 ? 'orbit' : 'box';
+  const stir=e.shiftKey && mode==='box';
+  gesture={x,y,sx:x,sy:y,mode,stir,moved:false,t:performance.now()};
+  canvas.className=stir?'stir':'orbit';
+  if(stir) splash(x,y,true);
+});
+canvas.addEventListener('pointermove',e=>{
+  if(!pointers.has(e.pointerId)) return;
+  const x=e.clientX,y=e.clientY;
+  pointers.set(e.pointerId,[x,y]);
+  const g=gesture;
+  if(pointers.size>1) {
+    const next=span();
+    const [a,b]=pointers.values();
+    const cx=.5*(a[0]+b[0]), cy=.5*(a[1]+b[1]);
+    if(g.cx!==undefined) orbit(.005*(g.cx-cx),.005*(cy-g.cy));
+    g.cx=cx;g.cy=cy;
+    zoom(next/g.pinch);
+    g.pinch=next;
+    return;
+  }
+  if(!g.moved && Math.hypot(x-g.sx,y-g.sy)<4) return;
+  g.moved=true;
+  const now=performance.now();
+  if(g.stir) {
+    if(Math.hypot(x-g.x,y-g.y)<6 || now-g.t<14) return;
+    splash(x,y,true);
+  } else {
+    const sensitivity=3.9/Math.max(440,Math.min(canvas.clientWidth,canvas.clientHeight));
+    const dx=(g.x-x)*sensitivity, dy=(y-g.y)*sensitivity;
+    if(g.mode==='box') {
+      const axis=add(mul(view.right,dy),mul([Math.sin(view.az),0,Math.cos(view.az)],dx));
+      tank.tilt(unit(axis),Math.hypot(dx,dy));
+      pause(false);
+      g.x=x;g.y=y;g.t=now;
+      return;
+    }
+    orbit(dx,dy);
+    const dt=clamp(now-g.t,7,64);
+    view.turn=.48*view.turn+.52*clamp(dx/dt,-.006,.006);
+    view.tilt=.48*view.tilt+.52*clamp(dy/dt,-.005,.005);
+  }
+  g.x=x; g.y=y; g.t=now;
+});
+function finish(e) {
+  if(!pointers.delete(e.pointerId)) return;
+  if(!pointers.size) {
+    if(!gesture.moved && !gesture.stir && gesture.mode==="box" && e.type==='pointerup') splash(e.clientX,e.clientY,false);
+    if(performance.now()-gesture.t>70) view.turn=view.tilt=0;
+    gesture=null;
+    canvas.className='';
+  } else if(pointers.size===1) {
+    const [[x,y]]=pointers.values();
+    gesture={x,y,sx:x,sy:y,t:performance.now(),moved:true,stir:false,mode:"orbit"};
+  } else gesture.pinch=span();
+}
+canvas.addEventListener('pointerup',finish);
+canvas.addEventListener('pointercancel',finish);
+canvas.addEventListener('lostpointercapture',finish);
+canvas.addEventListener('contextmenu',e=>e.preventDefault());
+canvas.addEventListener('wheel',e=>{
+  e.preventDefault();
+  zoom(Math.exp(-clamp(e.deltaY*(e.deltaMode===1?16:1),-450,450)*(e.ctrlKey?.006:.001)));
+},{passive:false});
+window.addEventListener('keydown',e=>{
+  if(e.ctrlKey || e.metaKey || e.altKey) return;
+  if(e.key==='Escape') { settings(false); return; }
+  // Keep native range navigation while allowing Wave and mute from settings.
+  if(e.target.tagName==='INPUT' && !['KeyW','KeyM','KeyR'].includes(e.code)) return;
+  if(e.target.tagName==='BUTTON' && (e.code==='Space'||e.code==='Enter')) return;
+  switch(e.code) {
+    case 'Space': if(!e.repeat) pause(!paused); break;
+    case 'KeyR': reset(); break;
+    case 'KeyW': if(!e.repeat) shoot(); break;
+    case 'KeyM': if(!e.repeat) toggleSound(); break;
+    case 'KeyF': if(!e.repeat) full(); break;
+    case 'ArrowLeft': orbit(-.075,0); break;
+    case 'ArrowRight': orbit(.075,0); break;
+    case 'ArrowUp': orbit(0,.055); break;
+    case 'ArrowDown': orbit(0,-.055); break;
+    case 'Equal': case 'NumpadAdd': zoom(1.08); break;
+    case 'Minus': case 'NumpadSubtract': zoom(1/1.08); break;
+    default:return;
+  }
+  e.preventDefault();
+});
+window.addEventListener('resize',resize);
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();render=null;});
+canvas.addEventListener('webglcontextrestored',()=>{render=renderer();changed=true;});
+document.addEventListener('visibilitychange',()=>{lastFrame=undefined;invalid=true;sound.gate();});
+function frame(now) {
+  const dt=lastFrame===undefined ? 0 : clamp((now-lastFrame)*.001,0,.065);
+  lastFrame=now;
+  if(render && !document.hidden) {
+    if(!gesture && Math.abs(view.turn)+Math.abs(view.tilt)>.00001) {
+      const falloff=Math.exp(-dt*13);
+      orbit(view.turn*(1-falloff)*76,view.tilt*(1-falloff)*76);
+      view.turn*=falloff; view.tilt*=falloff;
+    }
+    if(!paused && dt>0) {
+      accumulator+=dt;
+      while(accumulator>=STEP) {
+        const oldOrientation=tank.q;
+        tank.step(STEP);
+        spray.step(STEP,oldOrientation);
+        air.step(STEP);
+        sound.measure(view.right);
+        accumulator-=STEP;
+      }
+      water.update(dt);
+      changed=true;
+    }
+    if(invalid || changed) {
+      view.update();
+      render(changed);
+      invalid=changed=false;
+    }
+  }
+  requestAnimationFrame(frame);
+}
+try {
+  resize();
+  render=renderer();
+  requestAnimationFrame(frame);
+} catch(error) {
+  fail('Unable to start the water renderer. Check that WebGL 2 and hardware acceleration are enabled.');
+  console.error(error);
+}
+})();
+</script>
+</body>
+</html>
